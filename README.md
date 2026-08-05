@@ -5,6 +5,15 @@ proxy real-world NFL ability (validated against 2025 season stats and Over The C
 position/archetype profiling — modeled on the sibling `fifa-analysis` project's approach to EA FC 26
 ratings.
 
+## Tech Stack
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)
+![NumPy](https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white)
+![SciPy](https://img.shields.io/badge/SciPy-8CAAE6?style=for-the-badge&logo=scipy&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
+![Jupyter](https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white)
+
 ## Data sources
 
 - **Madden NFL 26 ratings**: [`flynn28/madden-26-week-15-player-ratings`](https://www.kaggle.com/datasets/flynn28/madden-26-week-15-player-ratings)
