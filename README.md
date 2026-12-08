@@ -227,7 +227,7 @@ overrated). **Fair cap share** comes from an isotonic curve of veteran cap share
   production-only model.
 - **The naive "QB rating vs EPA r = 0.75" is leakage.** The forward-looking equivalent ranges from 0.29
   to 0.58 by season.
-- **Offensive line is the one family where Madden clearly helps.** With public data reduced to
+- **Offensive line is where Madden adds the most, from a low base.** With public data reduced to
   on-field plus-minus, LightGBM reaches r 0.12 with Madden ratings vs 0.10 without, and the rating alone
   (0.11) beats production alone (0.07).
 - **Measurement limits dominate some positions.** Running back efficiency and coverage stats barely
