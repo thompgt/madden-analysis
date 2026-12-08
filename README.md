@@ -16,6 +16,8 @@ and a web app: player forecasts with uncertainty, "overrated / underrated" board
 ![Pydantic](https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
 ![LightGBM](https://img.shields.io/badge/LightGBM-02569B?style=for-the-badge&logo=microsoft&logoColor=white)
+![FLAML](https://img.shields.io/badge/FLAML_AutoML-0078D4?style=for-the-badge&logo=microsoft&logoColor=white)
+![DVC](https://img.shields.io/badge/DVC-13ADC7?style=for-the-badge&logo=dvc&logoColor=white)
 ![MLflow](https://img.shields.io/badge/MLflow-0194E2?style=for-the-badge&logo=mlflow&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
 ![htmx](https://img.shields.io/badge/htmx-3366CC?style=for-the-badge&logo=htmx&logoColor=white)
@@ -30,10 +32,12 @@ and a web app: player forecasts with uncertainty, "overrated / underrated" board
 | Storage | Partitioned zstd **Parquet** (raw) → **DuckDB** warehouse (`staging` → `core` → `marts`) |
 | Data quality | **pandera** contracts (ranges, uniqueness, per-team match coverage), rapidfuzz identity resolution |
 | Features | pandas / NumPy / SciPy, empirical-Bayes shrinkage, SQL feature marts |
-| Modelling | scikit-learn (Ridge, isotonic, pipelines), **LightGBM**, **SHAP**, split-conformal intervals |
-| Experiment tracking | **MLflow** (SQLite backend, logged params, metrics, model artifacts) |
+| Modelling | scikit-learn (Ridge, isotonic, pipelines), **LightGBM**, **XGBoost**, random forest / extra trees, **SHAP**, split-conformal intervals |
+| AutoML | **FLAML**: picks the learner and its hyperparameters per training window, optimising out-of-time ranking |
+| Experiment tracking | **MLflow**: nested runs per stage, dataset inputs, **Model Registry** with a `champion` alias (SQLite backend locally) |
+| MLOps | Paired-bootstrap model tests, out-of-time interval calibration, PSI drift gate, data/feature fingerprints, **DVC** for raw data |
 | Serving | **FastAPI** + Pydantic v2 (OpenAPI docs), server-rendered web UI with **Jinja2** + **htmx** + **Alpine.js** (no JS build step) |
-| Quality | **ruff** (lint + format), **mypy** (strict-ish, pandas-stubs), **pytest** + coverage, pre-commit |
+| Quality | **ruff** (lint + format), **mypy** (strict-ish, pandas-stubs), **pytest** + coverage, pre-commit, GitHub Actions merge gate (ruff + tests) |
 | Delivery | **Docker** (multi-stage, non-root), Docker Compose |
 | Analysis | Jupyter notebooks, statsmodels, seaborn / matplotlib |
 
@@ -53,7 +57,7 @@ environment variables (see `src/madden/config.py`), e.g. `MADDEN_DATA_DIR`.
 |---|---|
 | `madden ingest [--refresh] [--skip-kaggle]` | Pull nflverse tables (2018–2025) to Parquet and the Madden CSVs from Kaggle; idempotent |
 | `madden build` | Build the DuckDB warehouse: staging SQL, identity resolution, validation, impact targets, features |
-| `madden train` | Rolling-origin evaluation of the model zoo, MLflow logging, final model, out-of-time predictions |
+| `madden train [--time-budget S] [--allow-drift]` | Drift gate, rolling-origin evaluation of the model zoo + AutoML, model selection, MLflow Registry promotion, out-of-time predictions |
 | `madden all` | All three of the above |
 | `madden api` | Serve the FastAPI service and the web UI |
 | `madden notebooks` | Re-execute every notebook so outputs match the current data |
@@ -212,10 +216,92 @@ from before OL was modelled. On identical targets, the position-specific feature
 0.288 to 0.293 overall. The gains are concentrated where expected: QB 0.454 → 0.463 (0.496 without
 Madden), WR 0.314 → 0.328, TE 0.110 → 0.132.
 
-**Serving outputs** (`marts.predictions`): forecast impact z with an 80% split-conformal interval. The
-**Madden gap** is the impact the rating alone implies minus the full-model forecast (positive =
-overrated). **Fair cap share** comes from an isotonic curve of veteran cap share vs forecast impact, and
+**Serving outputs** (`marts.predictions`): forecast impact z from the selected public-data model (see
+[AutoML and MLflow](#automl-and-mlflow)) with an 80% split-conformal interval. The **Madden gap** is the
+impact the rating alone implies minus that public-data forecast (positive = overrated), so it measures
+Madden against what public data expects. **Fair cap share** comes from an isotonic curve of veteran cap share vs forecast impact, and
 **cap surplus** is fair share minus actual APY share. Each prediction carries its top SHAP factors.
+
+## AutoML and MLflow
+
+`madden train` is one reproducible, audited step: check the data, evaluate everything out of time,
+pick a model with a statistical test, and promote it only if it earns it.
+
+**Feature policy for the serving model.** The model behind the player card and the boards uses only
+public data: production, usage, position-specific rates, team context (including teammates' Madden
+ratings, which describe the situation rather than the player) and age and size. It never sees the
+player's own Madden ratings, contract or draft slot. Otherwise the Madden gap would partly compare
+Madden with itself, and contract value would partly price the contract with itself.
+
+**AutoML ([FLAML](https://github.com/microsoft/FLAML)).** Within each training window FLAML searches
+LightGBM, XGBoost (two variants), random forest and extra trees, and their hyperparameters, for
+`--time-budget` seconds (default 60, `MADDEN_AUTOML_TIME_BUDGET`). It maximises reliability-weighted
+Pearson r, because the app ranks players. Validation respects time: the newest release in the window
+is the holdout, never a random split across seasons. FLAML's own MLflow autologging is off; the
+training run logs one record per window instead.
+
+**Model selection.** Three public-data candidates go through the same rolling folds as the ablation
+models: per-family ridge, a fixed LightGBM, and the AutoML model. The best mean out-of-time r wins
+unless a **paired bootstrap** (same players, resampled within each fold) can't separate it from a
+simpler candidate, in which case the simpler one is served. Latest run:
+
+| Candidate | 2022 | 2023 | 2025 | Mean r |
+|---|---:|---:|---:|---:|
+| Ridge, public data | 0.296 | 0.221 | 0.241 | 0.253 |
+| AutoML (FLAML), public data | | | | 0.241 |
+| **LightGBM, public data (served)** | 0.327 | 0.245 | 0.295 | **0.289** |
+
+LightGBM beat ridge by +0.036 r (95% CI +0.012 to +0.061, p = 0.006). AutoML chose random forest
+for the first window and extra trees for the later two. It wins its own validation release but
+generalises worse to the next one: with three windows of about 1,000 to 2,800 noisy labels, a
+hand-regularised LightGBM is the more robust choice. The selection step makes that call from data,
+not by hand.
+
+**MLflow layout.** Each `madden train` is one parent run (`train`) tagged with the data fingerprints,
+the selected and served model and the registry version, with nested runs:
+
+| Nested run | Logs |
+|---|---|
+| `data` | Training dataset as an MLflow input, fingerprints, drift report (`drift.csv`), drift share per release |
+| `evaluate` | Every model x fold: RMSE, R², Pearson, Spearman; `metrics.csv` |
+| `automl` | Learner and config FLAML chose per window, validation r of every learner tried |
+| `selection` | Paired-bootstrap comparisons, out-of-time predictions (`oof.parquet`), interval calibration |
+
+**Model Registry and promotion.** The served bundle (model, intervals, fair-value curves,
+fingerprints) is registered as a pyfunc model version of `madden-impact` (`MADDEN_REGISTERED_MODEL`).
+It takes the `champion` alias only if there is no champion yet, if the feature set changed, or if it
+beats the champion's out-of-time predictions in a paired bootstrap with p < 0.05
+(`MADDEN_PROMOTION_ALPHA`). Otherwise it stays registered as a `challenger` and the champion's model
+keeps serving. The latest decision, AutoML picks, coverage and drift are at `GET /model/pipeline`.
+
+Browse runs and the registry with:
+
+```bash
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # http://localhost:5000
+```
+
+`MADDEN_MLFLOW_TRACKING_URI` can point training at any MLflow tracking server instead of the local
+SQLite file.
+
+**Drift gate.** Before scoring, each release's features are compared with the training releases of
+the same kind (launch vs in-season) using the Population Stability Index, plus jumps in missingness.
+If more than 35% of features shift majorly (PSI > 0.25; `MADDEN_DRIFT_MAX_SHARE`), `madden train`
+stops with exit code 2. That usually means a broken feed or join, not football. `--allow-drift`
+overrides it. The real releases sit at 13–29%, mostly from team-level features, which have only 32
+distinct values per release.
+
+**Interval calibration.** Coverage is measured honestly: fold k's 80% interval uses only the residuals
+of folds before k. Out of time the intervals cover **71%** of outcomes, not 80%. They're too narrow for
+some families and releases (WR, FRONT and DB in particular), so read the card's range as optimistic.
+
+**Versioning.** `data/raw` is tracked by **DVC** (`data/raw.dvc`); add a remote with
+`uv run dvc remote add -d storage <path-or-url>` and `uv run dvc push` to share it. The warehouse and
+models are rebuilt from the raw data, and each run records three hashes: raw data (from the
+provenance manifest), the training frame's content, and the feature list. Matching hashes mean
+matching inputs, and the promotion gate refuses to compare models trained on different feature sets.
+
+**CI.** GitHub Actions runs `ruff check`, `ruff format --check` and the unit tests on every pull
+request into `master`/`main`. Integration tests need the real warehouse, so they're skipped there.
 
 ## Key findings
 
@@ -240,6 +326,7 @@ overrated). **Fair cap share** comes from an isotonic curve of veteran cap share
 - Two releases are launch snapshots and two are in-season, so the folds mix regimes.
 - Impact metrics are box-score/EPA based and don't credit scheme, blocking or coverage that leaves no
   trace in public data.
+- Out-of-time 80% intervals cover about 71% of outcomes (see Interval calibration above).
 - Contract value uses APY only (no guarantees or structure), and "fair" is relative to the veteran
   market, so rookie contracts top the surplus board by construction.
 
@@ -255,7 +342,8 @@ src/madden/
   warehouse.py        DuckDB connection + SQL runner;  sql/  staging, contracts, marts
   pipeline.py         `madden build` orchestration
   features/           impact targets (EB shrinkage) and the feature mart
-  models/             estimators, rolling-origin evaluation, MLflow, scoring
+  models/             estimators, AutoML (FLAML), rolling-origin evaluation, selection tests,
+                      drift, versioning, MLflow tracking + registry, scoring
   api/                FastAPI service + Pydantic response schemas
   web/                web UI: Jinja2 templates, htmx fragments, Alpine.js, vendored static assets
   cli.py              Typer CLI
