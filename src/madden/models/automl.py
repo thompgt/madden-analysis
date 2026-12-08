@@ -90,6 +90,7 @@ class AutoMLImpact:
             sample_weight=w[~val_mask].to_numpy(), sample_weight_val=w[val_mask].to_numpy(),
             task="regression", metric=_flaml_metric, estimator_list=list(self.learners),
             eval_method="holdout", time_budget=self.time_budget, seed=self.seed, verbose=0,
+            mlflow_logging=False,  # the training run logs the outcome itself, once per window
         )  # fmt: skip
         self.best_estimator = str(self.automl.best_estimator)
         self.best_config = {k: _plain(v) for k, v in (self.automl.best_config or {}).items()}

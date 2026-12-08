@@ -2,7 +2,7 @@
 
 madden ingest      pull raw data (Kaggle ratings + nflverse) to data/raw
 madden build       rebuild the DuckDB warehouse from raw data
-madden train       evaluate models out of time, log to MLflow, write predictions
+madden train       drift gate, AutoML + model zoo out of time, MLflow registry, predictions
 madden all         ingest + build + train
 madden notebooks   re-execute every analysis notebook in place
 madden api         serve the REST API and the web UI (http://127.0.0.1:8000)
@@ -59,21 +59,34 @@ def build() -> None:
     typer.echo(json.dumps(build_warehouse(), indent=2))
 
 
+AllowDrift = Annotated[bool, typer.Option(help="Score even if the newest release fails the drift gate.")]
+TimeBudget = Annotated[
+    float | None, typer.Option(help="Seconds of AutoML search per training window (default from settings).")
+]
+
+
 @app.command()
-def train() -> None:
-    """Rolling-origin evaluation + MLflow logging + out-of-time predictions."""
+def train(allow_drift: AllowDrift = False, time_budget: TimeBudget = None) -> None:
+    """Drift gate, rolling-origin evaluation + AutoML, registry promotion, out-of-time predictions."""
+    from madden.models.drift import DriftError
     from madden.models.train import train_and_register
 
-    result = train_and_register()
+    try:
+        result = train_and_register(allow_drift=allow_drift, time_budget=time_budget)
+    except DriftError as e:
+        typer.echo(f"drift gate failed: {e}", err=True)
+        raise typer.Exit(2) from e
     typer.echo(json.dumps(result, indent=2))
 
 
 @app.command(name="all")
-def run_all(skip_kaggle: bool = False) -> None:
+def run_all(
+    skip_kaggle: bool = False, allow_drift: AllowDrift = False, time_budget: TimeBudget = None
+) -> None:
     """Ingest, build, and train in one go."""
     ingest(refresh=False, skip_kaggle=skip_kaggle)
     build()
-    train()
+    train(allow_drift=allow_drift, time_budget=time_budget)
 
 
 @app.command()

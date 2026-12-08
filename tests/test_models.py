@@ -54,3 +54,14 @@ def test_models_learn_signal_and_handle_missing(model: PerFamilyRidge | LightGBM
 
 def test_family_mean_predicts_zero() -> None:
     assert (FamilyMean().predict(_frame()) == 0).all()
+
+
+def test_zoo_serving_candidates_never_see_own_ratings_contract_or_draft() -> None:
+    from madden.models.train import SERVING_CANDIDATES, model_zoo
+
+    feats = ["mad_rating_z", "mkt_apy_cap_pct", "bio_draft_value"]
+    feats += ["bio_age", "prod_blend_z", "ctx_team_qb_rating"]
+    zoo = {m.name: m for m in model_zoo(feats, time_budget=1)}
+    for name in SERVING_CANDIDATES:
+        used = set(zoo[name].features)  # type: ignore[attr-defined]
+        assert used == {"bio_age", "prod_blend_z", "ctx_team_qb_rating"}, name
