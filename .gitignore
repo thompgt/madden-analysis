@@ -8,3 +8,13 @@ venv/
 .DS_Store
 *.egg-info/
 .kaggle/
+data/warehouse/
+data/models/
+mlruns/
+mlartifacts/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+*.tmp
