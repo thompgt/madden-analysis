@@ -31,12 +31,13 @@ from madden.features.build import feature_columns
 from madden.models import drift, registry
 from madden.models.automl import AutoMLImpact, public_features
 from madden.models.estimators import FamilyMean, ImpactModel, LightGBMImpact, PerFamilyRidge
-from madden.models.stats import Comparison, interval_coverage, paired_bootstrap
+from madden.models.stats import Comparison, conformal_halfwidths, interval_coverage, paired_bootstrap
 from madden.models.versioning import fingerprint
 
 log = logging.getLogger(__name__)
 
 TARGET, WEIGHT = "target_z", "target_weight"
+INTERVAL_TARGET = "target_z_shrunk"  # what the forecast interval is calibrated to cover
 MIN_TARGET_WEIGHT = 0.05  # below this the label is >95% noise
 ORDER = [s.snapshot_id for s in SNAPSHOTS]
 MADDEN_PREFIX = "mad_"
@@ -157,12 +158,14 @@ def conformal_halfwidth(
 ) -> dict[str, float]:
     """Split-conformal 80% interval half-width per family, from out-of-time residuals.
 
-    Residuals are against the *observed* (noisy) target, so intervals describe where the
-    player's next-period production will land, not his latent talent.
+    Residuals are against the *shrunk* outcome (empirical-Bayes, noise filtered), the number the
+    app shows as "actually delivered". The raw rate's error is dominated by how many snaps a
+    player happens to get, which can't be known at forecast time; intervals built on it covered
+    only ~71% out of time.
     """
-    m = oof[oof["model"] == model].merge(df[["madden_id", TARGET]], on="madden_id")
-    m["abs_resid"] = (m[TARGET] - m["pred"]).abs()
-    return {str(f): float(np.quantile(g["abs_resid"], 1 - alpha)) for f, g in m.groupby("family")}
+    m = oof[oof["model"] == model].merge(df[["madden_id", INTERVAL_TARGET]], on="madden_id")
+    resid = (m[INTERVAL_TARGET] - m["pred"]).abs()
+    return conformal_halfwidths(resid, m["family"], alpha)
 
 
 def fair_value_curves(df: pd.DataFrame) -> dict[str, IsotonicRegression]:
@@ -333,7 +336,8 @@ def train_and_register(allow_drift: bool = False, time_budget: float | None = No
         with mlflow.start_run(run_name="selection", nested=True):
             labels = _labels(df)
             serving, comparisons = select_serving(oof, labels, metrics)
-            coverage = interval_coverage(oof, labels, serving)
+            shrunk = df[["madden_id", INTERVAL_TARGET]].rename(columns={INTERVAL_TARGET: "y"})
+            coverage = interval_coverage(oof, shrunk, serving)
             coverage.to_csv(out_dir / "calibration.csv", index=False)
             oof.to_parquet(out_dir / "oof.parquet", index=False)
             mlflow.log_artifact(str(out_dir / "calibration.csv"))

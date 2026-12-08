@@ -89,7 +89,8 @@
       {% endif %}
     </section>
   </div>
-  <p class="muted small">Unit: {{ d.unit }}. Wide ranges are honest: single-season player impact is noisy (split-conformal 80% interval).</p>
+  <p class="muted small">Unit: {{ d.unit }}. The 80% range is for noise-filtered impact over the forecast window
+    (the "actually delivered" number) and is calibrated on seasons the model never saw.</p>
   {% endif %}
 
   <details class="more" {% if not p %}open{% endif %}>

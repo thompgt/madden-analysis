@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from madden.models.stats import interval_coverage, paired_bootstrap
+from madden.models.stats import conformal_halfwidths, interval_coverage, paired_bootstrap
 
 
 def _oof(seed: int = 0, n: int = 300) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -32,3 +32,12 @@ def test_interval_coverage_close_to_nominal_for_stable_errors() -> None:
     cov = interval_coverage(oof, labels, "good")
     assert list(cov["fold"]) == ["f2", "f3"]
     assert ((cov["coverage"] - 0.8).abs() < 0.04).all()
+
+
+def test_conformal_halfwidths_keep_family_spread_with_pooled_level() -> None:
+    rng = np.random.default_rng(0)
+    fam = pd.Series(["QB"] * 2000 + ["WR"] * 2000)
+    resid = pd.Series(np.abs(np.r_[rng.normal(scale=1.0, size=2000), rng.normal(scale=3.0, size=2000)]))
+    hw = conformal_halfwidths(resid, fam)
+    assert 2.7 < hw["WR"] / hw["QB"] < 3.3
+    assert abs(float((resid <= fam.map(hw)).mean()) - 0.8) < 0.02

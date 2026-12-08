@@ -36,7 +36,9 @@ class Factor(BaseModel):
 
 class Prediction(BaseModel):
     impact_z: float = Field(description="Forecast impact over the target window, in true-talent SDs")
-    interval_80: tuple[float, float]
+    interval_80: tuple[float, float] = Field(
+        description="80% split-conformal range for the noise-filtered (shrunk) impact z"
+    )
     rating_implied_z: float = Field(description="What the Madden rating alone implies")
     madden_gap: float = Field(description="rating_implied_z - impact_z; positive means Madden overrates")
     top_factors: list[Factor]

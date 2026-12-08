@@ -65,12 +65,25 @@ def paired_bootstrap(
                       round(float(np.mean(boots <= 0)), 4), len(frame))  # fmt: skip
 
 
+def conformal_halfwidths(resid: pd.Series, family: pd.Series, alpha: float = 0.2) -> dict[str, float]:
+    """Split-conformal half-width per family: the family's typical error x one pooled quantile.
+
+    Each family keeps its own spread (median absolute residual), but the calibration level is
+    estimated on all families together, so small families don't get erratic widths.
+    """
+    scale = resid.groupby(family).median()
+    q = float(np.quantile(resid / family.map(scale), 1 - alpha))
+    return {str(f): float(v * q) for f, v in scale.items()}
+
+
 def interval_coverage(
     oof: pd.DataFrame, labels: pd.DataFrame, model: str, alpha: float = 0.2
 ) -> pd.DataFrame:
-    """Out-of-time coverage of split-conformal intervals, per fold and family.
+    """Out-of-time coverage of the intervals, per fold and family.
 
-    Returns rows (fold, family, n, halfwidth, coverage). Target coverage is 1 - alpha.
+    Fold k's half-widths come only from the residuals of folds before k, as in real time.
+    ``labels.y`` is the outcome the interval is for. Returns rows (fold, family, n, halfwidth,
+    coverage); target coverage is 1 - alpha.
     """
     m = oof[oof["model"] == model].merge(labels, on="madden_id")
     m["abs_resid"] = (m["y"] - m["pred"]).abs()
@@ -78,11 +91,10 @@ def interval_coverage(
     rows = []
     for k, fold in enumerate(folds[1:], start=1):
         past, now = m[m["fold"].isin(folds[:k])], m[m["fold"] == fold]
+        hw = conformal_halfwidths(past["abs_resid"], past["family"], alpha)
         for fam, g in now.groupby("family"):
-            hist = past.loc[past["family"] == fam, "abs_resid"]
-            if len(hist) < 20:
+            if str(fam) not in hw:
                 continue
-            hw = float(np.quantile(hist, 1 - alpha))
-            rows.append({"fold": fold, "family": fam, "n": len(g), "halfwidth": round(hw, 3),
-                         "coverage": round(float((g["abs_resid"] <= hw).mean()), 3)})  # fmt: skip
+            rows.append({"fold": fold, "family": fam, "n": len(g), "halfwidth": round(hw[str(fam)], 3),
+                         "coverage": round(float((g["abs_resid"] <= hw[str(fam)]).mean()), 3)})  # fmt: skip
     return pd.DataFrame(rows, columns=["fold", "family", "n", "halfwidth", "coverage"])
