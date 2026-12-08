@@ -55,6 +55,28 @@ def _pfr(stat_type: str) -> Callable[[int], pl.DataFrame]:
     return load
 
 
+# Play-by-play is ~370 columns; keep only what the impact targets and features read.
+PBP_COLUMNS = (
+    "game_id", "play_id", "season", "week", "season_type", "posteam", "defteam", "play_type",
+    "down", "ydstogo", "yardline_100", "qb_dropback", "pass_attempt", "rush_attempt", "sack", "qb_hit",
+    "qb_scramble", "two_point_attempt", "passer_player_id", "rusher_player_id", "receiver_player_id",
+    "epa", "cpoe", "air_yards", "yards_after_catch", "complete_pass", "interception", "touchdown",
+    "pass_touchdown", "rush_touchdown", "first_down", "penalty",
+)  # fmt: skip
+PARTICIPATION_COLUMNS = (
+    "nflverse_game_id", "play_id", "possession_team", "offense_players", "n_offense",
+    "was_pressure", "time_to_throw", "number_of_pass_rushers",
+)  # fmt: skip
+
+
+def _pbp(season: int) -> pl.DataFrame:
+    return nfl.load_pbp(seasons=[season]).select(PBP_COLUMNS)
+
+
+def _participation(season: int) -> pl.DataFrame:
+    return nfl.load_participation(seasons=[season]).select(PARTICIPATION_COLUMNS)
+
+
 TABLES: tuple[Table, ...] = (
     Table("players", nfl.load_players, seasonal=False),
     Table("teams", nfl.load_teams, seasonal=False),
@@ -68,6 +90,10 @@ TABLES: tuple[Table, ...] = (
     Table("snap_counts", lambda s: nfl.load_snap_counts(seasons=[s]), seasonal=True, first_season=2012),
     Table("pfr_def_week", _pfr("def"), seasonal=True, first_season=2018),
     Table("pfr_pass_week", _pfr("pass"), seasonal=True, first_season=2018),
+    Table("pfr_rec_week", _pfr("rec"), seasonal=True, first_season=2018),
+    Table("pbp", _pbp, seasonal=True, first_season=1999),
+    # who was on the field each play (+ NGS/FTN pressure and time to throw): blocking credit
+    Table("participation", _participation, seasonal=True, first_season=2016),
     Table("schedules", lambda s: nfl.load_schedules(seasons=[s]), seasonal=True),
 )
 
