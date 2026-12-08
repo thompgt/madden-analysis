@@ -65,7 +65,7 @@ def cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
             if key in _entries:
                 _entries.move_to_end(key)
                 stats["hits"] += 1
-                return _entries[key]  # type: ignore[no-any-return]
+                return _entries[key]
         value = fn(*args, **kwargs)
         with _lock:
             stats["misses"] += 1

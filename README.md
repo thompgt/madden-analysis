@@ -45,13 +45,23 @@ and a web app: player forecasts with uncertainty, "overrated / underrated" board
 
 ```bash
 uv sync                      # Python 3.12 env from uv.lock
-uv run madden all            # ingest -> build warehouse -> train & score
-uv run madden api            # web UI at http://localhost:8000, API docs at /docs
+uv run madden up --open      # one command: runs any missing stages, then serves the web UI
 ```
+
+`madden up` checks what's on disk and runs only what's missing (ingest if raw data is absent, build
+if there's no warehouse, train if there are no predictions), then serves on port 8000, or the next
+free port if 8000 is taken, and prints the URL. `--rebuild` forces build and train. The stages can
+also be run one at a time: `madden all` then `madden api`.
 
 Kaggle credentials (`~/.kaggle/kaggle.json` or `KAGGLE_USERNAME` / `KAGGLE_KEY`) are needed once, to
 download the Madden ratings. nflverse data is public. Settings can be overridden with `MADDEN_*`
-environment variables (see `src/madden/config.py`), e.g. `MADDEN_DATA_DIR`.
+environment variables or a `.env` file (see `src/madden/config.py`), e.g. `MADDEN_DATA_DIR`.
+
+Logs are readable text by default. `MADDEN_LOG_FORMAT=json` (or `madden --log-format json ...`) writes
+one JSON object per line, uvicorn's included. Every HTTP request gets one `madden.access` line with
+method, path, status and `duration_ms`, plus a request id. The id is taken from an incoming
+`X-Request-ID` header or generated, returned in the response's `X-Request-ID`, and attached to every
+log line written while serving that request.
 
 | Command | What it does |
 |---|---|
@@ -60,6 +70,7 @@ environment variables (see `src/madden/config.py`), e.g. `MADDEN_DATA_DIR`.
 | `madden train [--time-budget S] [--allow-drift]` | Drift gate, rolling-origin evaluation of the model zoo + AutoML, model selection, MLflow Registry promotion, out-of-time predictions |
 | `madden all` | All three of the above |
 | `madden api` | Serve the FastAPI service and the web UI |
+| `madden up [--open] [--rebuild] [--skip-kaggle]` | Run whichever stages are missing, then serve on the first free port from 8000 |
 | `madden notebooks` | Re-execute every notebook so outputs match the current data |
 
 ### Docker
@@ -112,6 +123,14 @@ behaviour (sortable tables, the mobile menu). Both are vendored, pinned files in
 | Track record | `/ui/model` | Out-of-time Pearson r and RMSE per model and fold |
 
 Every view's state is in its URL, so links can be shared and the back button works.
+
+Hot takes and Bargains have a **Download CSV** link, `/ui/gap.csv` and `/ui/contract.csv`, which takes
+the same query parameters as the page and returns up to 100 rows for the current filters.
+
+Read endpoints (leaderboards, players, snapshots, model summaries) are cached in-process
+(`madden.api.cache`). Entries are keyed on their arguments plus the size and modification time of
+the warehouse and training outputs, so `madden build` or `madden train` invalidates them all: there
+are no TTLs and no stale reads.
 
 ## Data sources
 

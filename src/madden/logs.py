@@ -20,7 +20,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
 
 # attributes every LogRecord has; anything else was passed via `extra=` and belongs in the output
-_STANDARD = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+_STANDARD = set(logging.LogRecord("", 0, "", 0, "", None, None).__dict__)
+_STANDARD |= {"message", "asctime", "color_message"}  # color_message: uvicorn's ANSI duplicate
 
 _IN_MESSAGE = {"method", "path", "status"}  # already in the access line's text
 
