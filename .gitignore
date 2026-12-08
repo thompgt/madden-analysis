@@ -18,3 +18,4 @@ mlartifacts/
 .coverage
 htmlcov/
 *.tmp
+mlflow.db

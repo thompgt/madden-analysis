@@ -22,7 +22,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MADDEN_", env_file=".env", extra="ignore")
 
     data_dir: Path = REPO_ROOT / "data"
-    mlflow_tracking_uri: str = (REPO_ROOT / "mlruns").as_uri()
+    # MLflow 3 retired the file store; SQLite is the recommended local backend
+    mlflow_tracking_uri: str = f"sqlite:///{(REPO_ROOT / 'mlflow.db').as_posix()}"
+    mlflow_artifact_uri: str = (REPO_ROOT / "mlartifacts").as_uri()
     mlflow_experiment: str = "madden-impact"
     # first and last NFL seasons pulled from nflverse; 2018 is the first season with PFR advanced stats
     first_season: int = 2018
