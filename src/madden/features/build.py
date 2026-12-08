@@ -57,7 +57,7 @@ COMPOSITES: dict[str, tuple[str, ...] | tuple[str, tuple[str, ...]]] = {
     "tackling": ("tackle", "hit_power", "pursuit"),
     "durability": ("injury", "toughness", "stamina"),
 }
-MODELLED_GROUPS = tuple(FAMILY)  # OL and ST have no public individual-value metric
+MODELLED_GROUPS = tuple(FAMILY)  # ST has no public individual-value metric
 
 
 def _composites(df: pd.DataFrame) -> pd.DataFrame:

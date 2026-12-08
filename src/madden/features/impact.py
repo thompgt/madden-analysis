@@ -7,16 +7,20 @@ sample size*:
            belong to the QB's line of scrimmage reality: holding the ball is a QB skill.
 * **RB**   EPA per opportunity (carries + targets). Rushing EPA is famously line-driven,
            so this family is expected to be the least predictable.
-* **WR/TE** receiving EPA per *team dropback while on the field* (team dropbacks x
-           offensive snap share). It's a public-data analog of yards per route run:
-           it rewards earning targets as well as doing something with them, which
-           per-target efficiency ignores.
+* **WR**   (receiving EPA + run-blocking credit) per offensive play on the field. Receiving
+           EPA per play on the field is a public-data analog of yards per route run: it
+           rewards earning targets as well as doing something with them.
+* **TE**   the same, plus pass-protection credit: tight ends are valued as blockers too.
+* **OL**   pass-protection + run-blocking credit per play on the field, from the ridge
+           on-field plus-minus in :mod:`madden.features.blocking`, which separates a lineman
+           from his linemates, his QB and the defense he faced.
 * **Defense** an EPA-weighted event value per 60 defensive snaps. Box scores have no
            defensive EPA, so each event gets an approximate expected-points value from
            public play-value research (sack ~1.8, interception ~4, pressure ~0.35, ...)
            and coverage is credited relative to the league-average yards/TDs per target.
+           Solo tackles earn a small credit (stopping the play), missed tackles cost.
            This is an explicit approximation, documented as such in the API and UI.
-* **OL / ST** not modelled: public data has no individual blocking or special-teams value.
+* **ST**   not modelled: public data has no individual special-teams value.
 
 Raw rates are noisy, so every rate is regressed toward its family mean with
 empirical Bayes (:func:`eb_shrink`). The stabilization constant ``k`` (opportunities
@@ -32,22 +36,27 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from madden.features.blocking import blocking_credit
+
 # Madden position group -> impact family
 FAMILY = {
     "QB": "QB",
     "RB": "RB",
-    "WR": "REC",
-    "TE": "REC",
+    "WR": "WR",
+    "TE": "TE",
+    "OL": "OL",
     "EDGE": "FRONT",
     "DL": "FRONT",
     "LB": "LB",
     "DB": "DB",
 }
-FAMILIES = ("QB", "RB", "REC", "FRONT", "LB", "DB")
+FAMILIES = ("QB", "RB", "WR", "TE", "OL", "FRONT", "LB", "DB")
 UNITS = {
     "QB": "EPA per dropback",
     "RB": "EPA per opportunity",
-    "REC": "receiving EPA per team dropback on field",
+    "WR": "receiving EPA + run-block credit per play on field",
+    "TE": "receiving EPA + blocking credit per play on field",
+    "OL": "blocking credit (pressure/sack EP saved + run EPA) per play on field",
     "FRONT": "EPA-weighted defensive value per 60 snaps",
     "LB": "EPA-weighted defensive value per 60 snaps",
     "DB": "EPA-weighted defensive value per 60 snaps",
@@ -63,6 +72,7 @@ DEF_EVENT_VALUE = {
     "forced_fumble": 1.5,
     "def_td": 3.0,
     "missed_tackle": -0.3,
+    "solo_tackle": 0.1,
     "coverage_yard": 0.07,  # per yard allowed above/below league average per target
     "coverage_td": 2.5,  # per TD allowed above/below league average per target
 }
@@ -101,16 +111,47 @@ def _weekly_offense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
             COALESCE(s.attempts, 0) + COALESCE(s.sacks_suffered, 0)
                 + CASE WHEN s.position = 'QB' THEN COALESCE(s.carries, 0) ELSE 0 END AS qb_den,
             COALESCE(s.rushing_epa, 0) + COALESCE(s.receiving_epa, 0) AS rb_num,
-            COALESCE(s.carries, 0) + COALESCE(s.targets, 0)        AS rb_den,
-            COALESCE(s.receiving_epa, 0)                           AS rec_num,
-            (t.team_pass_attempts + t.team_sacks_suffered) * COALESCE(n.offense_pct, 0) AS rec_den
+            COALESCE(s.carries, 0) + COALESCE(s.targets, 0)        AS rb_den
         FROM games g
         LEFT JOIN stats s USING (gsis_id, season, week)
         LEFT JOIN snaps n USING (gsis_id, season, week)
-        LEFT JOIN staging.team_week t ON t.team_abbr = g.team_abbr AND t.season = g.season AND t.week = g.week
         """,
         [w.season, w.week_from, w.week_to],
     ).df()
+
+
+def _weekly_receivers_blockers(con: duckdb.DuckDBPyConnection, w: Window) -> list[pd.DataFrame]:
+    """WR, TE and OL rows: receiving EPA and blocking credit per offensive play on the field."""
+    on_field = con.execute(
+        """
+        WITH on_field AS (
+            SELECT o.gsis_id, o.week, COUNT(*) AS plays
+            FROM staging.play_offense o JOIN staging.play p USING (game_id, play_id)
+            WHERE o.season = $1 AND o.week BETWEEN $2 AND $3 AND (p.dropback OR p.designed_run)
+            GROUP BY 1, 2
+        ),
+        rec AS (
+            SELECT receiver_id AS gsis_id, week, SUM(epa) AS rec_epa
+            FROM staging.play
+            WHERE season = $1 AND week BETWEEN $2 AND $3 AND dropback AND receiver_id IS NOT NULL
+            GROUP BY 1, 2
+        )
+        SELECT gsis_id, week, COALESCE(plays, 0) AS plays, COALESCE(rec_epa, 0) AS rec_epa
+        FROM on_field FULL JOIN rec USING (gsis_id, week)
+        """,
+        [w.season, w.week_from, w.week_to],
+    ).df()
+    blk = blocking_credit(con, w.season, w.week_from, w.week_to)
+    credit = blk.pivot_table(index=["gsis_id", "week"], columns="kind", values=["num", "den"], aggfunc="sum")
+    credit.columns = [f"{kind}_{v}" for v, kind in credit.columns]
+    credit = credit.reindex(columns=["pass_num", "pass_den", "run_num", "run_den"]).fillna(0).reset_index()
+    df = on_field.merge(credit, on=["gsis_id", "week"], how="outer").fillna(0)
+    key = df[["gsis_id", "week"]]
+    return [
+        key.assign(family="WR", num=df["rec_epa"] + df["run_num"], den=df["plays"]),
+        key.assign(family="TE", num=df["rec_epa"] + df["run_num"] + df["pass_num"], den=df["plays"]),
+        key.assign(family="OL", num=df["pass_num"] + df["run_num"], den=df["pass_den"] + df["run_den"]),
+    ]
 
 
 def _weekly_defense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
@@ -128,6 +169,7 @@ def _weekly_defense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
             COALESCE(s.def_pass_defended, 0)             AS pd,
             COALESCE(s.def_fumbles_forced, 0)            AS ff,
             COALESCE(s.def_tds, 0)                       AS tds,
+            COALESCE(s.def_tackles_solo, 0)              AS solo_tackles,
             COALESCE(d.def_pressures, 0)                 AS pressures,
             COALESCE(d.def_missed_tackles, 0)            AS missed_tackles,
             COALESCE(d.def_targets, 0)                   AS cov_targets,
@@ -155,6 +197,7 @@ def _weekly_defense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
         + v["forced_fumble"] * df["ff"]
         + v["def_td"] * df["tds"]
         + v["missed_tackle"] * df["missed_tackles"]
+        + v["solo_tackle"] * df["solo_tackles"]
         - v["coverage_yard"] * (df["cov_yards"] - ypt * df["cov_targets"])
         - v["coverage_td"] * (df["cov_tds"] - tdpt * df["cov_targets"])
     ) * SNAPS_PER_GAME  # rate = num / den -> value per 60 snaps
@@ -167,7 +210,7 @@ def weekly_impact(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
     parts = [
         off[["gsis_id", "week"]].assign(family="QB", num=off["qb_num"], den=off["qb_den"]),
         off[["gsis_id", "week"]].assign(family="RB", num=off["rb_num"], den=off["rb_den"]),
-        off[["gsis_id", "week"]].assign(family="REC", num=off["rec_num"], den=off["rec_den"]),
+        *_weekly_receivers_blockers(con, w),
     ]
     de = _weekly_defense(con, w)
     for fam in ("FRONT", "LB", "DB"):

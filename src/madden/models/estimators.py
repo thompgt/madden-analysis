@@ -20,6 +20,8 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from madden.features.impact import FAMILIES
+
 
 class ImpactModel(Protocol):
     name: str
@@ -106,7 +108,7 @@ class LightGBMImpact:
 
     def _design(self, X: pd.DataFrame) -> pd.DataFrame:
         d = X[self.features].astype(float)
-        d["family"] = pd.Categorical(X["family"], categories=["QB", "RB", "REC", "FRONT", "LB", "DB"])
+        d["family"] = pd.Categorical(X["family"], categories=list(FAMILIES))
         return d
 
     def fit(self, X: pd.DataFrame, y: pd.Series, w: pd.Series) -> LightGBMImpact:
