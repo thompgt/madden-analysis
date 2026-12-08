@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# One image, three roles: API (default), Streamlit app, or the batch pipeline (`madden all`).
+# One image, two roles: API + web UI (default), or the batch pipeline (`madden all`).
 # Data lives on a mounted volume at /data; the image itself is stateless.
 
 FROM python:3.12-slim-bookworm AS build
@@ -31,7 +31,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 USER madden
 WORKDIR /home/madden
 VOLUME ["/data"]
-EXPOSE 8000 8501
+EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD curl -fsS http://localhost:8000/health || exit 1
 CMD ["uvicorn", "madden.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

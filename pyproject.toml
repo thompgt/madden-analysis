@@ -16,7 +16,6 @@ dependencies = [
     "numpy>=2.0",
     "pandas>=2.2",
     "pandera[pandas]>=0.22",
-    "plotly>=5.24",
     "polars>=1.10",
     "pyarrow>=17",
     "pydantic>=2.9",
@@ -27,7 +26,6 @@ dependencies = [
     "seaborn>=0.13",
     "shap>=0.46",
     "statsmodels>=0.14",
-    "streamlit>=1.40",
     "typer>=0.12",
     "uvicorn[standard]>=0.32",
 ]
@@ -91,4 +89,3 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.coverage.run]
 source = ["src/madden"]
-omit = ["src/madden/app/*"]

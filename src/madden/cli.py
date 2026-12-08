@@ -5,8 +5,7 @@ madden build       rebuild the DuckDB warehouse from raw data
 madden train       evaluate models out of time, log to MLflow, write predictions
 madden all         ingest + build + train
 madden notebooks   re-execute every analysis notebook in place
-madden api         serve the REST API
-madden app         launch the Streamlit app
+madden api         serve the REST API and the web UI (http://127.0.0.1:8000)
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ import json
 import logging
 import subprocess
 import sys
-from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -101,19 +99,10 @@ def notebooks() -> None:
 
 @app.command()
 def api(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> None:
-    """Serve the REST API (OpenAPI docs at /docs)."""
+    """Serve the REST API (docs at /docs) and the web UI (at /)."""
     import uvicorn
 
     uvicorn.run("madden.api.main:app", host=host, port=port, reload=reload)
-
-
-@app.command(name="app")
-def streamlit_app(port: int = 8501) -> None:
-    """Launch the Streamlit app."""
-    script = Path(__file__).parent / "app" / "streamlit_app.py"
-    subprocess.run(
-        [sys.executable, "-m", "streamlit", "run", str(script), "--server.port", str(port)], check=True
-    )
 
 
 if __name__ == "__main__":

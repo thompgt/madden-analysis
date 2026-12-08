@@ -3,7 +3,7 @@
 **Do Madden ratings know something the box score doesn't?** This project links four Madden releases
 (2020–2025) to nflverse play data, models each player's on-field impact for the *next* stretch of games,
 and measures how much the Madden rating adds beyond public stats. The answers are served through an API
-and a Streamlit app: player forecasts with uncertainty, "overrated / underrated" boards, and contract value.
+and a web app: player forecasts with uncertainty, "overrated / underrated" boards, and contract value.
 
 ## Tech stack
 
@@ -18,8 +18,8 @@ and a Streamlit app: player forecasts with uncertainty, "overrated / underrated"
 ![LightGBM](https://img.shields.io/badge/LightGBM-02569B?style=for-the-badge&logo=microsoft&logoColor=white)
 ![MLflow](https://img.shields.io/badge/MLflow-0194E2?style=for-the-badge&logo=mlflow&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![Plotly](https://img.shields.io/badge/Plotly-3F4F75?style=for-the-badge&logo=plotly&logoColor=white)
+![htmx](https://img.shields.io/badge/htmx-3366CC?style=for-the-badge&logo=htmx&logoColor=white)
+![Alpine.js](https://img.shields.io/badge/Alpine.js-8BC0D0?style=for-the-badge&logo=alpinedotjs&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 ![Jupyter](https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white)
 
@@ -32,7 +32,7 @@ and a Streamlit app: player forecasts with uncertainty, "overrated / underrated"
 | Features | pandas / NumPy / SciPy, empirical-Bayes shrinkage, SQL feature marts |
 | Modelling | scikit-learn (Ridge, isotonic, pipelines), **LightGBM**, **SHAP**, split-conformal intervals |
 | Experiment tracking | **MLflow** (SQLite backend, logged params, metrics, model artifacts) |
-| Serving | **FastAPI** + Pydantic v2 (OpenAPI docs), **Streamlit** + Plotly front end |
+| Serving | **FastAPI** + Pydantic v2 (OpenAPI docs), server-rendered web UI with **Jinja2** + **htmx** + **Alpine.js** (no JS build step) |
 | Quality | **ruff** (lint + format), **mypy** (strict-ish, pandas-stubs), **pytest** + coverage, pre-commit |
 | Delivery | **Docker** (multi-stage, non-root), Docker Compose |
 | Analysis | Jupyter notebooks, statsmodels, seaborn / matplotlib |
@@ -42,8 +42,7 @@ and a Streamlit app: player forecasts with uncertainty, "overrated / underrated"
 ```bash
 uv sync                      # Python 3.12 env from uv.lock
 uv run madden all            # ingest -> build warehouse -> train & score
-uv run madden api            # http://localhost:8000/docs
-uv run madden app            # http://localhost:8501
+uv run madden api            # web UI at http://localhost:8000, API docs at /docs
 ```
 
 Kaggle credentials (`~/.kaggle/kaggle.json` or `KAGGLE_USERNAME` / `KAGGLE_KEY`) are needed once, to
@@ -56,17 +55,17 @@ environment variables (see `src/madden/config.py`), e.g. `MADDEN_DATA_DIR`.
 | `madden build` | Build the DuckDB warehouse: staging SQL, identity resolution, validation, impact targets, features |
 | `madden train` | Rolling-origin evaluation of the model zoo, MLflow logging, final model, out-of-time predictions |
 | `madden all` | All three of the above |
-| `madden api` / `madden app` | Serve the FastAPI service / Streamlit app |
+| `madden api` | Serve the FastAPI service and the web UI |
 | `madden notebooks` | Re-execute every notebook so outputs match the current data |
 
 ### Docker
 
 ```bash
 docker compose --profile batch run --rm pipeline   # builds ./data inside the container
-docker compose up api app
+docker compose up api                              # http://localhost:8000
 ```
 
-One image runs all three roles. Data lives on the mounted `./data` volume, so the image itself is stateless.
+One image runs both roles (API + web UI, or the batch pipeline). Data lives on the mounted `./data` volume, so the image itself is stateless.
 
 ## Architecture
 
@@ -89,8 +88,26 @@ One image runs all three roles. Data lives on the mounted `./data` volume, so th
         (data/models)      (mlflow.db)
                │
                ▼
-      marts.predictions ──► FastAPI ──► Streamlit
+      marts.predictions ──► FastAPI ──► web UI (/ui)
 ```
+
+## Web UI
+
+`madden api` also serves the front end at `/ui` (`/` redirects there). Pages are rendered on the server
+with Jinja2 by calling the same route functions as the JSON API, so the two can't disagree.
+[htmx](https://htmx.org) swaps in HTML fragments (live player search, leaderboard filters, the
+lazily loaded similar-players table) and [Alpine.js](https://alpinejs.dev) handles small in-browser
+behaviour (sortable tables, the mobile menu). Both are vendored, pinned files in
+`src/madden/web/static/` (htmx 2.0.11, Alpine 3.17.6): no Node toolchain and no build step.
+
+| Tab | URL | What it shows |
+|---|---|---|
+| Player card | `/ui/player?q=…&id=…` | Forecast, 80% interval, SHAP factors, realised outcome, contract, attributes, similar players |
+| Over / underrated | `/ui/gap` | Largest Madden gaps by direction, family and minimum overall |
+| Contract value | `/ui/contract` | Contract surplus against the veteran market's price for the forecast |
+| Model scorecard | `/ui/model` | Out-of-time Pearson r and RMSE per model and fold |
+
+Every view's state is in its URL, so links can be shared and the back button works.
 
 ## Data sources
 
@@ -205,11 +222,11 @@ src/madden/
   features/           impact targets (EB shrinkage) and the feature mart
   models/             estimators, rolling-origin evaluation, MLflow, scoring
   api/                FastAPI service + Pydantic response schemas
-  app/                Streamlit front end
+  web/                web UI: Jinja2 templates, htmx fragments, Alpine.js, vendored static assets
   cli.py              Typer CLI
 notebooks/            01 demographics · 02 rating validation · 03 position deep dives
                       04 draft & development · 05 roster value · 06 forward validation
-tests/                unit, SQL, contract, API and (warehouse-gated) integration tests
+tests/                unit, SQL, contract, API, web UI and (warehouse-gated) integration tests
 ```
 
 ## Development
