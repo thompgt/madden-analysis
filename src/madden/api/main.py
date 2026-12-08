@@ -300,3 +300,29 @@ def model_summary() -> list[ModelSummary]:
                                 mean_pearson=round(float(g["pearson"].mean()), 4),
                                 mean_rmse=round(float(g["rmse"].mean()), 4)))  # fmt: skip
     return sorted(out, key=lambda s: -s.mean_pearson)
+
+
+# --------------------------------------------------------------------------- web UI
+# Imported last: the UI routes call the API functions defined above.
+from fastapi.exception_handlers import http_exception_handler  # noqa: E402
+from fastapi.responses import RedirectResponse  # noqa: E402
+from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa: E402
+from starlette.requests import Request  # noqa: E402
+from starlette.responses import Response  # noqa: E402
+
+from madden.web import routes as web  # noqa: E402
+
+app.include_router(web.router)
+app.mount("/static", web.static, name="static")
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    return RedirectResponse("/ui/player")
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:
+    if request.url.path.startswith("/ui"):
+        return web.ui_exception_handler(request, exc)
+    return await http_exception_handler(request, exc)

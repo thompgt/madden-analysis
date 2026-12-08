@@ -1,0 +1,4 @@
+/* Styled in full later; minimal layout for now. */
+.layout { display: flex; gap: 2rem; }
+.sidebar { width: 18rem; }
+.menu { display: none; }
