@@ -1,4 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="muted">Player card coming soon.</p>
+<form class="search" role="search" action="/ui/player" method="get" @submit.prevent>
+  <input type="hidden" name="snapshot" value="{{ snapshot }}">
+  <label for="q">Search a player</label>
+  <input id="q" name="q" type="search" value="{{ q }}" autocomplete="off" autofocus
+         placeholder="e.g. Mahomes, Garrett, Jefferson"
+         hx-get="/ui/player/search" hx-include="closest form"
+         hx-trigger="input changed delay:300ms, search" hx-target="#results">
+</form>
+<div id="results">{% include "partials/_search_results.html" %}</div>
+<div id="card">{% if d %}{% include "partials/_player_card.html" %}{% endif %}</div>
 {% endblock %}

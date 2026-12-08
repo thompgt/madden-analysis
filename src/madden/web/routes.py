@@ -78,6 +78,53 @@ def index() -> RedirectResponse:
     return RedirectResponse("/ui/player")
 
 
+# --------------------------------------------------------------------------- player card
+IMPACT_HELP = (
+    "Impact z: next-window on-field impact, standardised within position family "
+    "(0 = average rated player, +1 = one standard deviation better). Units per family are in the sidebar."
+)
+
+
+def _search(db: Any, q: str | None, snapshot: str | None) -> list[Any] | None:
+    return api.search_players(db, q=q, snapshot=snapshot, limit=25) if q else None
+
+
+def _card(db: Any, madden_id: str) -> dict[str, Any]:
+    d = api.player(madden_id, db)
+    bars: list[dict[str, Any]] = []
+    if d.prediction and d.prediction.top_factors:
+        top = max(abs(f.shap) for f in d.prediction.top_factors) or 1.0
+        for f in sorted(d.prediction.top_factors, key=lambda f: f.shap):
+            w = abs(f.shap) / top * 50
+            bars.append({"factor": f, "left": 50 - w if f.shap < 0 else 50, "width": w})
+    outcome = d.outcome if d.outcome and d.outcome.impact_z is not None else None
+    miss = (outcome.impact_z_shrunk or 0) - d.prediction.impact_z if outcome and d.prediction else None
+    attrs = {k: v for k, v in d.attributes.items() if v is not None}
+    return {"d": d, "bars": bars, "outcome": outcome, "miss": miss, "attrs": attrs, "help": IMPACT_HELP}
+
+
 @router.get("/player")
-def player_page(request: Request, db: DB, snapshot: str | None = None) -> Response:
-    return page(request, db, "player.html", snapshot, tab="player")
+def player_page(
+    request: Request, db: DB, snapshot: str | None = None, q: str | None = None, id: str | None = None
+) -> Response:
+    card = _card(db, id) if id else {}
+    return page(request, db, "player.html", snapshot, tab="player", q=q or "",
+                hits=_search(db, q, snapshot), selected=id, **card)  # fmt: skip
+
+
+@router.get("/player/search")
+def player_search(request: Request, db: DB, snapshot: str | None = None, q: str | None = None) -> Response:
+    snap = api._resolve_snapshot(db, snapshot)
+    ctx = {"hits": _search(db, q, snap), "q": q or "", "snapshot": snap, "selected": None}
+    return templates.TemplateResponse(request, "partials/_search_results.html", ctx)
+
+
+@router.get("/player/card")
+def player_card(request: Request, db: DB, id: str) -> Response:
+    return templates.TemplateResponse(request, "partials/_player_card.html", _card(db, id))
+
+
+@router.get("/player/similar")
+def player_similar(request: Request, db: DB, id: str) -> Response:
+    rows = api.similar(id, db, k=5)
+    return templates.TemplateResponse(request, "partials/_similar.html", {"rows": rows})

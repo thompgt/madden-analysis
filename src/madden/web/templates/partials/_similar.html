@@ -1,0 +1,14 @@
+{% if rows %}
+<section>
+  <h3>Most similar rating profiles</h3>
+  <table>
+    <thead><tr><th>Name</th><th>Team</th><th>Position</th><th class="num">Madden</th><th class="num">Distance</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr><td>{{ r.name }}</td><td>{{ r.team }}</td><td>{{ r.position }}</td>
+        <td class="num">{{ r.madden_rating | num }}</td><td class="num">{{ r.distance | num(3) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}

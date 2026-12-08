@@ -41,3 +41,41 @@ def test_htmx_error_retargets_to_toast(client: TestClient) -> None:
 def test_json_api_errors_stay_json(client: TestClient) -> None:
     r = client.get("/players/nope")
     assert r.status_code == 404 and r.json() == {"detail": "no player 'nope'"}
+
+
+def test_player_search_fragment_lists_hits_with_card_links(client: TestClient) -> None:
+    r = client.get("/ui/player/search?q=allen", headers=HX)
+    assert r.status_code == 200 and "<html" not in r.text
+    assert "Josh Allen" in r.text and "Drake Maye" not in r.text
+    assert 'hx-get="/ui/player/card?id=m26_wk15%3A1"' in r.text
+    assert "No players match" in client.get("/ui/player/search?q=zzz").text
+
+
+def test_player_card_shows_forecast_outcome_contract_and_attributes(client: TestClient) -> None:
+    r = client.get("/ui/player/card?id=m26_wk15:1", headers=HX)
+    t = r.text
+    assert r.status_code == 200 and "Josh Allen" in t
+    assert "+1.00" in t and "+0.40" in t  # forecast impact z, Madden gap
+    assert "prod_blend_z" in t and "What actually happened" in t
+    assert "Cap share (APY)" in t and "+9.0%" in t
+    assert "throw power" in t and "/ui/player/similar?id=m26_wk15%3A1" in t
+
+
+def test_unmodelled_player_card(client: TestClient) -> None:
+    t = client.get("/ui/player/card?id=m26_wk15:4").text
+    assert "OL players aren't modelled" in t and "similar" not in t
+
+
+def test_player_page_deep_link_renders_search_and_card(client: TestClient) -> None:
+    t = client.get(f"/ui/player?snapshot={SNAP}&q=allen&id=m26_wk15:1").text
+    assert "<html" in t and 'value="allen"' in t and "Why the model says this" in t
+
+
+def test_similar_fragment(client: TestClient) -> None:
+    t = client.get("/ui/player/similar?id=m26_wk15:1", headers=HX).text
+    assert "Most similar rating profiles" in t and "Drake Maye" in t
+
+
+def test_missing_player_card_goes_to_toast(client: TestClient) -> None:
+    r = client.get("/ui/player/card?id=nope", headers=HX)
+    assert r.status_code == 404 and r.headers["HX-Retarget"] == "#toast"
