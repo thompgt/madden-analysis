@@ -49,7 +49,7 @@ ATTRIBUTES_SHOWN = [
     "rating", "speed", "acceleration", "agility", "strength", "awareness", "play_recognition",
     "throw_power", "throw_accuracy_short", "throw_accuracy_mid", "throw_accuracy_deep", "catching",
     "short_route_running", "deep_route_running", "ball_carrier_vision", "power_moves", "finesse_moves",
-    "block_shedding", "man_coverage", "zone_coverage", "tackle", "injury",
+    "block_shedding", "man_coverage", "zone_coverage", "tackle", "pass_block", "run_block", "injury",
 ]  # fmt: skip
 
 

@@ -117,7 +117,7 @@ Every view's state is in its URL, so links can be shared and the back button wor
 | [`austinreese/madden-23-player-ratings`](https://www.kaggle.com/datasets/austinreese/madden-23-player-ratings) | Madden 23 launch ratings (2022) |
 | [`daniel0x5000/madden-24-player-ratings`](https://www.kaggle.com/datasets/daniel0x5000/madden-24-player-ratings) | Madden 24 in-season update (2023, through Week 13) |
 | [`flynn28/madden-26-week-15-player-ratings`](https://www.kaggle.com/datasets/flynn28/madden-26-week-15-player-ratings) | Madden 26 "Week 15" update (2025, through Week 14) |
-| [nflverse](https://github.com/nflverse/nflverse-data) via [`nflreadpy`](https://github.com/nflverse/nflreadpy) | Weekly player and team stats, snap counts, PFR advanced passing and defense, players, draft picks, schedules, and Over The Cap contracts |
+| [nflverse](https://github.com/nflverse/nflverse-data) via [`nflreadpy`](https://github.com/nflverse/nflreadpy) | Weekly player and team stats, play-by-play, per-play participation (who was on the field, pressure, time to throw), snap counts, PFR advanced passing, receiving and defense, players, draft picks, schedules, and Over The Cap contracts |
 
 Each Madden release is pinned to its point on the NFL calendar (`SNAPSHOTS` in `config.py`): a launch
 release can only see prior seasons, an in-season release has seen weeks 1..`cutoff_week`. Everything
@@ -145,26 +145,53 @@ team falls below 85%. A Giants/Jets team-mapping bug was caught this way and is 
 |---|---|---|
 | QB | QB | EPA per dropback |
 | RB | RB / FB | EPA per rush + target opportunity |
-| REC | WR / TE | Receiving EPA per team dropback on the field (a yards-per-route-run analogue) |
-| FRONT | DL / EDGE | Weighted defensive events per 60 snaps (sacks, pressures, TFLs, turnovers, …) |
+| WR | WR | Receiving EPA per offensive play on the field (a yards-per-route-run analogue) |
+| TE | TE | Receiving EPA + run-blocking + pass-protection credit per play on the field |
+| OL | T / G / C | Pass-protection credit (expected points saved on pressures and sacks) per dropback on the field |
+| FRONT | DL / EDGE | Weighted defensive events per 60 snaps (sacks, pressures, TFLs, solo tackles, turnovers, …) |
 | LB / DB | LB, CB, S | Same event value, plus coverage yards and TDs allowed vs league expectation per target |
 
 Defensive event weights (`DEF_EVENT_VALUE` in `features/impact.py`) are fixed, hand-set values on an
 approximate EPA scale. Play-level public data doesn't credit individual defenders reliably enough to
 learn them.
 
+**Blocking credit** (`features/blocking.py`). No public source says which lineman allowed a pressure,
+but nflverse participation says who was on the field for every play. A ridge regression of each
+play's outcome on every offensive player on the field plus the opposing defense separates a player
+from his linemates, his QB and his opponent: pass protection uses `-(1.8·sack + 0.35·pressure without
+a sack)` on charted dropbacks, and run blocking uses clipped EPA on designed runs (the ball carrier is
+in the model, so his talent isn't credited to the line). A player's per-play credit is his
+coefficient plus the play's unexplained residual, which then goes through the same empirical-Bayes
+shrinkage as every other target. Which blocking goes into a *target* was decided by measured
+stability: it makes the TE target far more stable (stabilisation point ~1,200 → ~250 plays), adds noise
+for WRs, and OL run-blocking credit can need over 4,000 runs to stabilise. So WR targets are
+receiving-only, OL targets are pass protection only, and run-blocking credit is a feature for both.
+
 Raw rates are shrunk with **empirical Bayes**. The stabilisation point k = σ²/τ² is estimated from
 week-to-week variance: about 200 dropbacks for QBs, 250 snaps for pass rushers, 400 for receivers, and
-over 2,000 for running backs and coverage players. The model is trained on z-scores weighted by
-reliability, so noisy small-sample seasons count for little. OL and specialists aren't modelled because
-there is no credible public per-player impact metric for them.
+over 2,000 for running backs and coverage players; OL pass protection needs roughly 600–1,100
+dropbacks. The model is trained on z-scores weighted by reliability, so noisy small-sample seasons count
+for little. Specialists aren't modelled because there is no credible public per-player metric for them.
 
-**Features (82, all point-in-time).** Madden ratings and archetype composites (pass rush =
-max(power, finesse) moves; coverage, separation, etc.) are z-scored within release × position group,
+**Features (147, all point-in-time).** Madden ratings and archetype composites (pass rush =
+max(power, finesse) moves; coverage, pass and run blocking, pocket presence, etc.) are z-scored within release × position group,
 alongside depth-chart rank. Bio features: age curve, draft-capital value (`exp(-0.0165·(pick-1))`,
 decaying with years in the league), BMI, size-adjusted speed. Production comes from the prior season and
 the pre-cutoff window, shrunk and blended. Usage covers snap share, routes, carries and target share.
-Team context covers offensive and defensive EPA and pass rate. Market: cap share of APY.
+Position-specific rates, each for the prior season and the season to date:
+
+- **QB:** CPOE and bad-throw rate (accuracy), TD and INT rates, red-zone EPA and TD rate, and pocket
+  play: pressure faced, sacks per pressure, EPA and scramble rate under pressure, time to throw, aDOT.
+  Sacks per pressure separates the QB's share of a sack from the line's.
+- **WR / TE:** targets per dropback on the field, catch rate, EPA and yards per target, aDOT, YAC per
+  catch, TD and first-down rates, red-zone target rate, drop rate, broken tackles, blocking credit.
+- **Defense:** pressure, sack, QB-hit, TFL and solo-tackle rates per snap, coverage, missed tackles.
+- **OL:** pass-protection and run-blocking credit and plays blocked.
+
+Team context covers offensive EPA, QB and OL ratings, **QB weapons** (the top pass catchers' and top
+RB's Madden ratings, and the top three pass catchers' production), the **line's blocking credit** (for
+QBs and RBs), and for linemen their **linemates' rating and pass protection** (the starting five minus
+the player). Market: cap share of APY.
 
 **Evaluation.** Rolling-origin, out-of-time: train on 2020 → score 2022; 2020+2022 → 2023;
 2020–2023 → 2025. Metrics are reliability-weighted Pearson r and RMSE, with bootstrap CIs, and all runs
@@ -173,12 +200,17 @@ are logged to MLflow. Mean out-of-time r by model:
 | Model | 2022 | 2023 | 2025 | Mean |
 |---|---:|---:|---:|---:|
 | Family mean (baseline) | 0.000 | 0.000 | 0.000 | 0.000 |
-| Madden rating only | 0.328 | 0.180 | 0.246 | 0.251 |
-| Ridge, all features | 0.391 | 0.289 | 0.175 | 0.285 |
-| Production only | 0.344 | 0.236 | 0.314 | 0.298 |
-| Madden rating + production | 0.371 | 0.263 | 0.322 | 0.319 |
-| LightGBM, all features | 0.386 | 0.287 | 0.293 | 0.322 |
-| LightGBM, no Madden features | 0.374 | 0.301 | 0.304 | 0.326 |
+| Madden rating only | 0.304 | 0.172 | 0.223 | 0.233 |
+| Production only | 0.294 | 0.208 | 0.287 | 0.263 |
+| Ridge, all features | 0.322 | 0.221 | 0.249 | 0.264 |
+| Madden rating + production | 0.330 | 0.237 | 0.292 | 0.286 |
+| LightGBM, all features | 0.349 | 0.235 | 0.295 | 0.293 |
+| LightGBM, no Madden features | 0.343 | 0.250 | 0.292 | 0.295 |
+
+These are over eight families including OL, so they aren't comparable with the six-family numbers
+from before OL was modelled. On identical targets, the position-specific features raise LightGBM from
+0.288 to 0.293 overall. The gains are concentrated where expected: QB 0.454 → 0.463 (0.496 without
+Madden), WR 0.314 → 0.328, TE 0.110 → 0.132.
 
 **Serving outputs** (`marts.predictions`): forecast impact z with an 80% split-conformal interval. The
 **Madden gap** is the impact the rating alone implies minus the full-model forecast (positive =
@@ -191,10 +223,13 @@ overrated). **Fair cap share** comes from an isotonic curve of veteran cap share
   season's production for QBs, pass rushers and receivers. In season, ratings mostly restate the box
   score: they correlate r = 0.35 with past weeks vs 0.17 with future weeks.
 - **As a model input, Madden is close to redundant** once production, usage, draft capital and contract
-  data are present (LightGBM 0.322 with vs 0.326 without). On its own it gets about 80% of the way to a
+  data are present (LightGBM 0.293 with vs 0.295 without). On its own it gets about 80% of the way to a
   production-only model.
 - **The naive "QB rating vs EPA r = 0.75" is leakage.** The forward-looking equivalent ranges from 0.29
   to 0.58 by season.
+- **Offensive line is the one family where Madden clearly helps.** With public data reduced to
+  on-field plus-minus, LightGBM reaches r 0.12 with Madden ratings vs 0.10 without, and the rating alone
+  (0.11) beats production alone (0.07).
 - **Measurement limits dominate some positions.** Running back efficiency and coverage stats barely
   stabilise within a season, so any rating "validation" there says more about the metric than about Madden.
 
