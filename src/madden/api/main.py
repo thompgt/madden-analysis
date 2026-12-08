@@ -21,6 +21,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query
 
 from madden import __version__
+from madden.api.cache import cached
 from madden.api.schemas import (
     AutoMLChoice,
     Contract,
@@ -82,6 +83,7 @@ def get_db() -> Iterator[duckdb.DuckDBPyConnection]:
 DB = Annotated[duckdb.DuckDBPyConnection, Depends(get_db)]
 
 
+@cached
 def _latest_scored(db: duckdb.DuckDBPyConnection) -> str:
     scored = {r[0] for r in db.execute("SELECT DISTINCT snapshot_id FROM marts.predictions").fetchall()}
     for snap in reversed(SNAPSHOTS):
@@ -150,6 +152,7 @@ def health() -> Health:
 
 
 @app.get("/snapshots", response_model=list[Snapshot], tags=["meta"])
+@cached
 def snapshots(db: DB) -> list[Snapshot]:
     counts = dict(db.execute("SELECT snapshot_id, COUNT(*) FROM marts.player_snapshot GROUP BY 1").fetchall())
     scored = dict(db.execute("SELECT snapshot_id, COUNT(*) FROM marts.predictions GROUP BY 1").fetchall())
@@ -170,6 +173,7 @@ def families() -> list[Family]:
 
 
 @app.get("/players", response_model=list[PlayerSummary], tags=["players"])
+@cached
 def search_players(
     db: DB,
     q: Annotated[str | None, Query(description="Case-insensitive name search")] = None,
@@ -196,6 +200,7 @@ def search_players(
 
 
 @app.get("/players/{madden_id}", response_model=PlayerDetail, tags=["players"])
+@cached
 def player(madden_id: str, db: DB) -> PlayerDetail:
     df = db.execute(f"{_PLAYER_SQL} WHERE s.madden_id = ?", [madden_id]).df()
     if df.empty:
@@ -225,6 +230,7 @@ def player(madden_id: str, db: DB) -> PlayerDetail:
 
 
 @app.get("/players/{madden_id}/similar", response_model=list[SimilarPlayer], tags=["players"])
+@cached
 def similar(madden_id: str, db: DB, k: Annotated[int, Query(ge=1, le=25)] = 5) -> list[SimilarPlayer]:
     """Nearest players at the same position group in the same Madden release, by z-scored rating profile."""
     target = db.execute(
@@ -249,6 +255,7 @@ def similar(madden_id: str, db: DB, k: Annotated[int, Query(ge=1, le=25)] = 5) -
 
 
 @app.get("/leaderboards/madden-gap", response_model=list[PlayerSummary], tags=["leaderboards"])
+@cached
 def madden_gap(
     db: DB,
     direction: Direction = Direction.overrated,
@@ -270,6 +277,7 @@ def madden_gap(
 
 
 @app.get("/leaderboards/contract-surplus", response_model=list[PlayerDetail], tags=["leaderboards"])
+@cached
 def contract_surplus(
     db: DB,
     snapshot: str | None = None,
@@ -291,6 +299,7 @@ def contract_surplus(
 
 
 @app.get("/model/summary", response_model=list[ModelSummary], tags=["model"])
+@cached
 def model_summary() -> list[ModelSummary]:
     path = get_settings().models_dir / "metrics.csv"
     if not path.exists():
@@ -307,6 +316,7 @@ def model_summary() -> list[ModelSummary]:
 
 
 @app.get("/model/pipeline", response_model=PipelineStatus, tags=["model"])
+@cached
 def model_pipeline() -> PipelineStatus:
     """Latest training run: selection and registry decision, AutoML picks, calibration, drift."""
     d = get_settings().models_dir
