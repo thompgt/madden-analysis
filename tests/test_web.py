@@ -117,7 +117,7 @@ def test_model_scorecard_has_fold_columns(client: TestClient) -> None:
 
 def test_release_picker_keeps_current_filters(client: TestClient) -> None:
     t = client.get("/ui/gap?direction=underrated&min_rating=60").text
-    assert '<form method="get" action="/ui/gap">' in t
+    assert '<form class="release" method="get" action="/ui/gap">' in t
     assert '<input type="hidden" name="direction" value="underrated">' in t
     assert '<input type="hidden" name="min_rating" value="60">' in t
 

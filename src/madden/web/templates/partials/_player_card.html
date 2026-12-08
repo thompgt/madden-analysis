@@ -1,21 +1,57 @@
+{# Layout follows the order people ask questions in: who is it -> what's the verdict -> why -> did it hold up -> the details. #}
+{% set p = d.prediction %}
+{% set v = (p.madden_gap if p else none) | verdict %}
 <article class="card">
-  <h2>{{ d.name }} <span class="muted">· {{ d.position }} · {{ d.team }}</span></h2>
-  <div class="metrics">
-    <div class="metric"><span>Madden overall</span><b>{{ d.madden_rating | num }}</b></div>
-    <div class="metric"><span>Age</span><b>{{ d.age | num }}</b></div>
-    {% if d.prediction %}
-    <div class="metric" title="{{ help }}"><span>Forecast impact z ⓘ</span><b>{{ d.prediction.impact_z | signed }}</b></div>
-    <div class="metric" title="Rating-implied impact minus full-model forecast. Positive = rating is more optimistic than the model (overrated).">
-      <span>Madden gap ⓘ</span><b>{{ d.prediction.madden_gap | signed }}</b></div>
+  <header class="card-head">
+    <div class="ovr big">{{ d.madden_rating | num }}<small>OVR</small></div>
+    <div class="meta">
+      <h2>{{ d.name }}</h2>
+      <p><span class="pos-tag">{{ d.position }}</span> {{ d.team }} · age {{ d.age | num }}</p>
+    </div>
+    {% if p %}<span class="verdict big {{ v.key }}">{{ v.icon }} {{ v.label }}</span>{% endif %}
+  </header>
+
+  <div class="card-body">
+  {% if not p %}
+  <div class="alert info">{{ d.position_group }} players aren't modelled (no player-level impact metric), so there's no verdict, only the ratings below.</div>
+  {% else %}
+  {% set implied = p.impact_z + p.madden_gap %}
+  <p class="headline">
+    Madden's rating implies a player better than <b>{{ implied | pctile }}</b> of the position group.
+    Our model expects <b>{{ p.impact_z | pctile }}</b>.
+    {% if v.key == "over" %}The rating is <b class="down">too generous</b>.
+    {% elif v.key == "under" %}The rating is <b class="up">too stingy</b>.
+    {% else %}That's <b>about right</b>, within the model's normal error.{% endif %}
+  </p>
+
+  {# The gridiron: two markers, the dashed gap between them is the disagreement. #}
+  {% set a, b = implied | yard, p.impact_z | yard %}
+  <div class="field" role="img"
+       aria-label="Madden implies {{ implied | pctile }}, model forecasts {{ p.impact_z | pctile }}">
+    <span class="endzone l">BENCH</span><span class="endzone r">ELITE</span>
+    <span class="gapline {{ v.key }}" style="left: {{ [a, b] | min }}%; width: {{ (a - b) | abs }}%"></span>
+    <span class="marker madden" style="left: {{ a }}%"><span class="dot"></span><span class="tag">Madden says</span></span>
+    <span class="marker model" style="left: {{ b }}%"><span class="dot"></span><span class="tag">Model says</span></span>
+  </div>
+  <div class="field-legend"><span>◀ below average</span><span>average</span><span>above average ▶</span></div>
+
+  <div class="stats">
+    <div class="stat" title="{{ help }}"><span>Forecast impact z ⓘ</span><b>{{ p.impact_z | signed }}</b>
+      <em>80% range {{ p.interval_80[0] | signed }} to {{ p.interval_80[1] | signed }}</em></div>
+    <div class="stat" title="Rating-implied impact minus full-model forecast. Positive = rating is more optimistic than the model (overrated).">
+      <span>Madden gap ⓘ</span><b class="{{ 'down' if v.key == 'over' else 'up' if v.key == 'under' }}">{{ p.madden_gap | signed }}</b>
+      <em>{{ v.label }}</em></div>
+    {% if outcome %}
+    <div class="stat"><span>Actually delivered</span><b>{{ outcome.impact_z_shrunk | signed }}</b>
+      <em class="{{ 'up' if miss >= 0 else 'down' }}">{{ '▲' if miss >= 0 else '▼' }} {{ miss | signed }} vs forecast</em></div>
+    {% endif %}
+    {% if d.contract and d.contract.apy_cap_pct is not none %}
+    {% set s = d.contract.surplus_cap_pct or 0 %}
+    <div class="stat"><span>Contract value</span><b class="{{ 'up' if s >= 0 else 'down' }}">{{ s | pct(true) }}</b>
+      <em>{{ 'Bargain' if s >= 0 else 'Overpaid' }} · cap surplus</em></div>
     {% endif %}
   </div>
 
-  {% if not d.prediction %}
-  <div class="alert info">{{ d.position_group }} players aren't modelled (no player-level impact metric).</div>
-  {% else %}
-  {% set p = d.prediction %}
-  <p class="muted">80% interval: {{ p.interval_80[0] | signed }} to {{ p.interval_80[1] | signed }}
-    (split-conformal). Unit: {{ d.unit }}. Wide intervals are honest: single-season player impact is noisy.</p>
   <div class="cols">
     <section>
       <h3>Why the model says this</h3>
@@ -26,48 +62,51 @@
           <span class="dlabel" title="value: {{ b.factor.value }}">{{ b.factor.feature }}</span>
           <span class="dtrack"><span class="dbar {{ 'neg' if b.factor.shap < 0 else 'pos' }}"
                 style="left: {{ b.left }}%; width: {{ b.width }}%"></span></span>
-          <span class="dval">{{ b.factor.shap | signed }}</span>
+          <span class="dval {{ 'down' if b.factor.shap < 0 else 'up' }}">{{ b.factor.shap | signed }}</span>
         </div>
         {% endfor %}
       </div>
-      <p class="muted small">SHAP contribution, in impact-z units.</p>
+      <p class="muted small">Green pushes the forecast up, red pulls it down (SHAP contribution, impact-z units).</p>
       {% endif %}
     </section>
     <section>
       <h3>What actually happened</h3>
       {% if not outcome %}
-      <div class="alert info">Outcome window not played yet (or too few snaps).</div>
+      <div class="alert info">⏳ Outcome window not played yet (or too few snaps). Check back later in the season.</div>
       {% else %}
-      <div class="metric"><span>Realised impact z (shrunk)</span><b>{{ outcome.impact_z_shrunk | signed }}</b>
-        <em class="{{ 'up' if miss >= 0 else 'down' }}">{{ miss | signed }} vs forecast</em></div>
-      <p class="muted">Raw rate {{ outcome.rate | num(3) }} {{ d.unit }} over {{ outcome.opportunities | num }}
+      <p>{% if miss | abs < 0.25 %}✅ The forecast <b>nailed it</b>.
+         {% elif miss > 0 %}📈 <b class="up">Beat the forecast</b>.
+         {% else %}📉 <b class="down">Fell short of the forecast</b>.{% endif %}</p>
+      <p class="muted small">Raw rate {{ outcome.rate | num(3) }} {{ d.unit }} over {{ outcome.opportunities | num }}
         opportunities in {{ outcome.games }} games; reliability {{ outcome.reliability | num(2) }}
         (empirical-Bayes weight: how much of the raw number is signal rather than noise).</p>
       {% endif %}
       {% if d.contract and d.contract.apy_cap_pct is not none %}
-      <h3>Contract</h3>
-      <div class="metrics">
-        <div class="metric"><span>Cap share (APY)</span><b>{{ d.contract.apy_cap_pct | pct }}</b></div>
-        <div class="metric"><span>Fair cap share</span><b>{{ (d.contract.fair_cap_pct or 0) | pct }}</b></div>
-        <div class="metric"><span>Surplus</span><b>{{ (d.contract.surplus_cap_pct or 0) | pct(true) }}</b></div>
+      <div class="stats" style="margin-top:.5rem">
+        <div class="stat"><span>Cap share (APY)</span><b>{{ d.contract.apy_cap_pct | pct }}</b></div>
+        <div class="stat"><span>Fair cap share</span><b>{{ (d.contract.fair_cap_pct or 0) | pct }}</b></div>
       </div>
       {% endif %}
     </section>
   </div>
+  <p class="muted small">Unit: {{ d.unit }}. Wide ranges are honest: single-season player impact is noisy (split-conformal 80% interval).</p>
   {% endif %}
 
-  <h3>Madden attributes</h3>
-  <div class="bars">
-    {% for k, v in attrs.items() %}
-    <div class="brow"><span class="blabel">{{ k | replace("_", " ") }}</span>
-      <span class="btrack"><span class="bbar" style="width: {{ v }}%"></span></span>
-      <span class="bval">{{ v | num }}</span></div>
-    {% endfor %}
-  </div>
+  <details class="more" {% if not p %}open{% endif %}>
+    <summary>Madden attributes</summary>
+    <div class="bars">
+      {% for k, val in attrs.items() %}
+      <div class="brow"><span class="blabel">{{ k | replace("_", " ") }}</span>
+        <span class="btrack"><span class="bbar {{ 'elite' if val >= 90 }}" style="width: {{ val }}%"></span></span>
+        <span class="bval">{{ val | num }}</span></div>
+      {% endfor %}
+    </div>
+  </details>
 
-  {% if d.prediction %}
+  {% if p %}
   <div hx-get="/ui/player/similar?id={{ d.madden_id | urlencode }}" hx-trigger="load" hx-swap="outerHTML">
-    <p class="muted">Loading similar players…</p>
+    <p class="muted"><span class="spinner"></span> Finding comparable players…</p>
   </div>
   {% endif %}
+  </div>
 </article>

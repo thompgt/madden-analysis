@@ -6,6 +6,7 @@ can never disagree. Imported at the bottom of ``madden.api.main`` (after the API
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -39,7 +40,34 @@ def pct(x: float | None, sign: bool = False) -> str:
     return "–" if x is None else (f"{x:+.1%}" if sign else f"{x:.1%}")
 
 
-templates.env.filters.update(signed=signed, num=num, pct=pct)
+def pctile(z: float | None) -> str:
+    """Impact z as "better than N% of the position", which people read faster than a z-score."""
+    if z is None:
+        return "–"
+    p = 0.5 * (1 + math.erf(z / math.sqrt(2)))
+    return f"{min(max(round(p * 100), 1), 99)}%"
+
+
+def yard(z: float | None) -> float:
+    """Place an impact z on the field graphic: -2.5 .. +2.5 maps to the 7%..93% span between end zones."""
+    z = max(-2.5, min(2.5, z or 0.0))
+    return round(7 + (z + 2.5) / 5 * 86, 1)
+
+
+GAP_CUTOFF = 0.25  # |gap| below this is "about right": smaller than typical forecast noise
+
+
+def verdict(gap: float | None) -> dict[str, str]:
+    if gap is None:
+        return {"key": "fair", "icon": "•", "label": "No call"}
+    if gap > GAP_CUTOFF:
+        return {"key": "over", "icon": "▼", "label": "Overrated"}
+    if gap < -GAP_CUTOFF:
+        return {"key": "under", "icon": "▲", "label": "Underrated"}
+    return {"key": "fair", "icon": "=", "label": "About right"}
+
+
+templates.env.filters.update(signed=signed, num=num, pct=pct, pctile=pctile, yard=yard, verdict=verdict)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -108,8 +136,12 @@ def player_page(
     request: Request, db: DB, snapshot: str | None = None, q: str | None = None, id: str | None = None
 ) -> Response:
     card = _card(db, id) if id else {}
+    picks = {}
+    if not id and not q:  # empty state: give people somewhere to start instead of a blank page
+        picks = {d.value: api.madden_gap(db, direction=d, snapshot=snapshot, family=None, min_rating=75.0, limit=5)
+                 for d in api.Direction}
     return page(request, db, "player.html", snapshot, tab="player", q=q or "",
-                hits=_search(db, q, snapshot), selected=id, **card)  # fmt: skip
+                hits=_search(db, q, snapshot), selected=id, picks=picks, **card)  # fmt: skip
 
 
 @router.get("/player/search")

@@ -1,8 +1,21 @@
 {% extends "base.html" %}
 {% from "_macros.html" import th, td %}
 {% block content %}
-<p>Rolling-origin, out-of-time evaluation: each fold trains on earlier Madden releases only and scores the next.
-  Metric: reliability-weighted Pearson r between forecast and realised impact.</p>
+{% set ranked = models | selectattr("mean_pearson") | sort(attribute="mean_pearson", reverse=true) | list %}
+{% set by = {} %}{% for m in models %}{% set _ = by.update({m.model: m}) %}{% endfor %}
+<p class="lede">Can you trust the verdicts? Every model was graded on seasons it had <b>never seen</b>:
+  each fold trains on earlier Madden releases only and scores the next.</p>
+<div class="callouts">
+  {% if ranked %}<div class="callout"><span class="muted">Best model</span><b>{{ ranked[0].mean_pearson | num(3) }}</b>
+    <code>{{ ranked[0].model }}</code> · correlation with what really happened</div>{% endif %}
+  {% if "madden_rating_only" in by %}<div class="callout" style="border-top-color: var(--pigskin)"><span class="muted">Madden rating alone</span>
+    <b>{{ by.madden_rating_only.mean_pearson | num(3) }}</b>the baseline to beat</div>{% endif %}
+  {% if "lightgbm_all" in by and "lightgbm_no_madden" in by %}
+  {% set lift = (by.lightgbm_all.mean_pearson or 0) - (by.lightgbm_no_madden.mean_pearson or 0) %}
+  <div class="callout" style="border-top-color: var(--gold)"><span class="muted">What Madden adds to public stats</span>
+    <b>{{ lift | signed(3) }}</b>change in r when ratings are included</div>{% endif %}
+</div>
+<div class="table-wrap">
 <table x-data="sortable">
   <thead><tr>
     {{ th(0, "Model") }}{{ th(1, "Mean Pearson r", true) }}{{ th(2, "Mean RMSE", true) }}
@@ -10,14 +23,15 @@
   </tr></thead>
   <tbody>
     {% for m in models %}
-    <tr>
-      <td><code>{{ m.model }}</code></td>
+    <tr {% if ranked and m.model == ranked[0].model %}class="best"{% endif %}>
+      <td><code>{{ m.model }}</code>{% if ranked and m.model == ranked[0].model %} 🏆{% endif %}</td>
       {{ td(m.mean_pearson, m.mean_pearson | num(3)) }}{{ td(m.mean_rmse, m.mean_rmse | num(3)) }}
       {% for f in folds %}{% set v = m.folds.get(f) %}{{ td(v, v | num(3)) }}{% endfor %}
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 <p class="muted">Compare <code>madden_rating_only</code> with <code>production_only</code> and
   <code>lightgbm_no_madden</code> vs <code>lightgbm_all</code> to see how much Madden ratings add beyond public stats.</p>
 {% endblock %}

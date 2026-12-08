@@ -4,51 +4,66 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Madden vs Reality{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/app.css?v=2">
   <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <script src="/static/app.js?v=2" defer></script>
   <script src="/static/alpine.min.js" defer></script>
 </head>
-<body x-data="{ nav: false }">
-  <header class="topbar">
-    <button class="menu" @click="nav = !nav" :aria-expanded="nav" aria-controls="sidebar">☰</button>
-    <a class="brand" href="/ui/player?snapshot={{ snapshot }}">🏈 Madden vs Reality</a>
-  </header>
-  <div class="layout">
-    <aside id="sidebar" class="sidebar" :class="{ open: nav }">
-      <form method="get" action="{{ request.url.path }}">
-        <label for="snapshot">Madden release</label>
-        <select id="snapshot" name="snapshot" @change="$el.form.submit()"
-                title="Forecasts are out-of-time: each release is scored by a model trained only on earlier seasons.">
-          {% for s in snapshots %}
-          <option value="{{ s.snapshot_id }}" {% if s.snapshot_id == snapshot %}selected{% endif %}>
-            Madden {{ s.madden_version }} · {{ s.season }} ({{ s.kind }})</option>
+<body x-data @keydown.window="hotkey($event)">
+  <header class="scoreboard">
+    <div class="inner">
+      <div class="toprow">
+        <a class="brand" href="/ui/player?snapshot={{ snapshot }}"><span class="ball" aria-hidden="true"></span>
+          <span>Madden vs Reality<small>Is the rating right? We checked against what happened on the field.</small></span></a>
+        <form class="release" method="get" action="{{ request.url.path }}">
+          <label for="snapshot">Madden release</label>
+          <select id="snapshot" name="snapshot" @change="$el.form.submit()"
+                  title="Forecasts are out-of-time: each release is scored by a model trained only on earlier seasons.">
+            {% for s in snapshots %}
+            <option value="{{ s.snapshot_id }}" {% if s.snapshot_id == snapshot %}selected{% endif %}>
+              Madden {{ s.madden_version }} · {{ s.season }} ({{ s.kind }})</option>
+            {% endfor %}
+          </select>
+          {% for k, v in request.query_params.multi_items() if k not in ("snapshot", "id") %}
+          <input type="hidden" name="{{ k }}" value="{{ v }}">
           {% endfor %}
-        </select>
-        {% for k, v in request.query_params.multi_items() if k not in ("snapshot", "id") %}
-        <input type="hidden" name="{{ k }}" value="{{ v }}">
-        {% endfor %}
-        <noscript><button>Apply</button></noscript>
-      </form>
-      <p class="muted">Forecast window: {{ window }}.</p>
-      <h3>Impact units by family</h3>
-      <table class="compact">
-        <thead><tr><th>Family</th><th>Unit</th></tr></thead>
-        <tbody>
-          {% for f in families %}<tr><td>{{ f.family }}</td><td>{{ f.unit }}</td></tr>{% endfor %}
-        </tbody>
-      </table>
-    </aside>
-    <main>
-      <nav class="tabs">
-        {% for key, label in [("player", "Player card"), ("gap", "Over / underrated"),
-                              ("contract", "Contract value"), ("model", "Model scorecard")] %}
-        <a href="/ui/{{ key }}?snapshot={{ snapshot }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+          <noscript><button>Apply</button></noscript>
+        </form>
+      </div>
+      <nav class="tabs" aria-label="Sections">
+        {% for key, icon, label in [("player", "🔍", "Scout a player"), ("gap", "🔥", "Hot takes"),
+                                    ("contract", "💰", "Bargains"), ("model", "📋", "Track record")] %}
+        <a href="/ui/{{ key }}?snapshot={{ snapshot }}" {% if tab == key %}aria-current="page"{% endif %}>
+          <span aria-hidden="true">{{ icon }}</span>{{ label }}</a>
         {% endfor %}
       </nav>
-      <div id="toast" class="toast" aria-live="polite"></div>
-      {% block content %}{% endblock %}
-    </main>
-  </div>
+    </div>
+  </header>
+  <main>
+    <div id="toast" class="toast" aria-live="polite"></div>
+    {% block content %}{% endblock %}
+
+    <details class="glossary">
+      <summary>📖 How to read this · forecast window: {{ window }}</summary>
+      <div class="body">
+        <div>
+          <p><b>Impact score</b> is how much a player is expected to move the needle on the field next window,
+            compared with others at the same position. 0 is a typical starter-calibre player; +1 is clearly better than most.</p>
+          <p><b>Overrated</b> means the Madden rating promises more than the model expects.
+            <b>Underrated</b> is the reverse. The model uses ratings plus production, usage, age and team context.</p>
+          <p class="muted small">Press <kbd>/</kbd> anywhere to search a player.</p>
+        </div>
+        <div>
+          <h3 style="margin-top:0">Impact units by family</h3>
+          <table class="compact">
+            <thead><tr><th>Family</th><th>Unit</th></tr></thead>
+            <tbody>
+              {% for f in families %}<tr><td>{{ f.family }}</td><td>{{ f.unit }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </details>
+  </main>
 </body>
 </html>

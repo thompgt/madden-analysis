@@ -1,13 +1,42 @@
 {% extends "base.html" %}
 {% block content %}
+{% if not d %}
+<div class="hero">
+  <h1>Is Madden right about your guy?</h1>
+  <p>Type a name. We'll tell you if the rating is too high, too low, or about right.</p>
+</div>
+{% endif %}
 <form class="search" role="search" action="/ui/player" method="get" @submit.prevent>
   <input type="hidden" name="snapshot" value="{{ snapshot }}">
-  <label for="q">Search a player</label>
-  <input id="q" name="q" type="search" value="{{ q }}" autocomplete="off" autofocus
-         placeholder="e.g. Mahomes, Garrett, Jefferson"
-         hx-get="/ui/player/search" hx-include="closest form"
-         hx-trigger="input changed delay:300ms, search" hx-target="#results">
+  <label for="q" class="sr-only" style="position:absolute;left:-9999px">Search a player</label>
+  <input id="q" name="q" type="search" value="{{ q }}" autocomplete="off" {% if not d %}autofocus{% endif %}
+         placeholder="Search a player… e.g. Mahomes, Garrett, Jefferson"
+         hx-get="/ui/player/search" hx-include="closest form" hx-indicator="#search-spin"
+         hx-trigger="input changed delay:250ms, search" hx-target="#results"
+         @keydown.down.prevent="document.querySelector('#results a')?.focus()">
+  <kbd>/</kbd>
 </form>
+<div style="text-align:center"><span id="search-spin" class="spinner htmx-indicator" aria-label="Searching"></span></div>
 <div id="results">{% include "partials/_search_results.html" %}</div>
-<div id="card">{% if d %}{% include "partials/_player_card.html" %}{% endif %}</div>
+<div id="card">{% if d %}{% include "partials/_player_card.html" %}{% endif %}
+{% if picks %}
+<div class="picks">
+  {% for key, title, blurb in [("underrated", "▲ Underrated stars", "The model likes them more than Madden does."),
+                               ("overrated", "▼ Overrated stars", "The rating is writing cheques the tape may not cash.")] %}
+  <section class="pick-col">
+    <h3 class="{{ 'up' if key == 'underrated' else 'down' }}">{{ title }}</h3>
+    <p class="muted small" style="margin-top:-.4rem">{{ blurb }}</p>
+    <ul>
+      {% for r in picks[key] %}
+      {% set url = "/ui/player?snapshot=" ~ r.snapshot_id ~ "&q=" ~ (r.name | urlencode) ~ "&id=" ~ (r.madden_id | urlencode) %}
+      <li><a href="{{ url }}"><span class="ovr">{{ r.madden_rating | num }}</span>
+        <span style="flex:1"><b>{{ r.name }}</b><br><small class="muted">{{ r.position }} · {{ r.team }}</small></span>
+        {% set v = r.madden_gap | verdict %}<span class="verdict {{ v.key }}">{{ v.icon }} {{ v.label }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+</div>
 {% endblock %}

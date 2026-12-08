@@ -27,3 +27,38 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 });
+
+// "/" jumps to the player search from anywhere (on other tabs it opens the search page); Esc leaves it.
+function hotkey(e) {
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+  if (e.key === "/" && !typing) {
+    e.preventDefault();
+    const q = document.getElementById("q");
+    if (q) { q.focus(); q.select(); }
+    else location.href = "/ui/player" + location.search.replace(/([?&])(q|id|direction|family|min_rating)=[^&]*/g, "$1");
+  } else if (e.key === "Escape" && e.target.id === "q") {
+    e.target.blur();
+  }
+}
+
+// Arrow keys move through the search results list; up from the first result goes back to the box.
+function stepFocus(list, d) {
+  const links = [...list.querySelectorAll("a")];
+  const i = links.indexOf(document.activeElement) + d;
+  if (i < 0) document.getElementById("q")?.focus();
+  else links[Math.min(i, links.length - 1)].focus();
+}
+
+// Whole table rows are click targets (bigger target, less precision needed); real links still work.
+function rowGo(e) {
+  if (e.target.closest("a, button")) return;
+  const a = e.currentTarget.querySelector("a[href]");
+  if (a) location.href = a.href;
+}
+
+// Scroll a freshly swapped player card into view so the result is never off-screen.
+document.addEventListener("htmx:afterSwap", (e) => {
+  if (e.detail.target.id === "card" && e.detail.target.firstElementChild) {
+    e.detail.target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+});

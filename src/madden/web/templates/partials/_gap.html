@@ -1,7 +1,9 @@
 {% from "_macros.html" import th, td %}
 {% if not rows %}
-<div class="alert info">No players match these filters.</div>
+<div class="alert info">No players match these filters. Try lowering the minimum rating.</div>
 {% else %}
+{% set top = (rows | map(attribute="madden_gap") | map("abs") | max) or 1 %}
+<div class="table-wrap">
 <table x-data="sortable">
   <thead><tr>
     {{ th(0, "Name") }}{{ th(1, "Team") }}{{ th(2, "Position") }}{{ th(3, "Madden", true) }}
@@ -9,12 +11,17 @@
   </tr></thead>
   <tbody>
     {% for r in rows %}
-    <tr>
-      <td><a href="/ui/player?snapshot={{ r.snapshot_id }}&q={{ r.name | urlencode }}&id={{ r.madden_id | urlencode }}">{{ r.name }}</a></td>
-      <td>{{ r.team }}</td><td>{{ r.position }}</td>
-      {{ td(r.madden_rating, r.madden_rating | num) }}{{ td(r.impact_z, r.impact_z | signed) }}{{ td(r.madden_gap, r.madden_gap | signed) }}
+    {% set v = r.madden_gap | verdict %}
+    {% set url = "/ui/player?snapshot=" ~ r.snapshot_id ~ "&q=" ~ (r.name | urlencode) ~ "&id=" ~ (r.madden_id | urlencode) %}
+    <tr @click="rowGo($event)">
+      <td><a href="{{ url }}">{{ r.name }}</a></td>
+      <td>{{ r.team }}</td><td><span class="pos-tag">{{ r.position }}</span></td>
+      {{ td(r.madden_rating, r.madden_rating | num) }}{{ td(r.impact_z, r.impact_z | signed) }}
+      <td class="num" data-v="{{ '' if r.madden_gap is none else r.madden_gap }}"><span class="minibar {{ v.key }}"
+        style="width: {{ ((r.madden_gap or 0) | abs / top * 4) | round(2) }}rem"></span><span class="verdict {{ v.key }}">{{ v.icon }} {{ r.madden_gap | signed }}</span></td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}

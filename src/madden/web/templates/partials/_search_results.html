@@ -1,15 +1,18 @@
 {% if hits is not none %}
   {% if not hits %}
-  <div class="alert info">No players match.</div>
+  <div class="alert info" style="max-width:40rem;margin:0 auto 1rem">No players match. Try a last name only.</div>
   {% else %}
-  <ul class="results" x-data='{ active: {{ selected | tojson }} }'>
+  <ul class="results" x-data='{ active: {{ selected | tojson }} }'
+      @keydown.down.prevent="stepFocus($el, 1)" @keydown.up.prevent="stepFocus($el, -1)">
     {% for h in hits %}
     <li>
       {% set url = "/ui/player?snapshot=" ~ snapshot ~ "&q=" ~ (q | urlencode) ~ "&id=" ~ (h.madden_id | urlencode) %}
       <a href="{{ url }}" hx-get="/ui/player/card?id={{ h.madden_id | urlencode }}" hx-target="#card"
          hx-push-url="{{ url }}" @click='active = {{ h.madden_id | tojson }}'
          :aria-current='active === {{ h.madden_id | tojson }} ? "true" : null'>
-        <strong>{{ h.name }}</strong> · {{ h.position }} · {{ h.team }} · {{ h.madden_rating | num }} OVR
+        <span class="ovr">{{ h.madden_rating | num }}</span>
+        <span class="who"><strong>{{ h.name }}</strong><small>{{ h.position }} · {{ h.team }}</small></span>
+        <span class="muted" aria-hidden="true">›</span>
       </a>
     </li>
     {% endfor %}

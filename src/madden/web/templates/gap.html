@@ -1,20 +1,22 @@
 {% extends "base.html" %}
 {% from "_macros.html" import family_select %}
 {% block content %}
-<p><b>Overrated</b> = the Madden rating implies more impact than the full model (ratings + production + usage
+<p class="lede"><b>Overrated</b> = the Madden rating implies more impact than the full model (ratings + production + usage
   + age + team context) forecasts. <b>Underrated</b> = the reverse. Gaps are in impact-z units.</p>
 <form class="filters" action="/ui/gap" method="get"
       hx-get="/ui/gap" hx-trigger="change, input delay:300ms from:#min_rating" hx-target="#board" hx-push-url="true">
   <input type="hidden" name="snapshot" value="{{ snapshot }}">
   <fieldset>
-    <legend>Direction</legend>
-    {% for d in ("overrated", "underrated") %}
-    <label class="inline"><input type="radio" name="direction" value="{{ d }}" {% if d == direction %}checked{% endif %}> {{ d }}</label>
+    <legend>Show me</legend>
+    <div class="segmented">
+    {% for d, text in (("overrated", "▼ Overrated"), ("underrated", "▲ Underrated")) %}
+    <label><input type="radio" name="direction" value="{{ d }}" {% if d == direction %}checked{% endif %}><span>{{ text }}</span></label>
     {% endfor %}
+    </div>
   </fieldset>
   <div>{{ family_select(families, family) }}</div>
   <div x-data="{ v: {{ min_rating }} }">
-    <label for="min_rating">Minimum Madden overall: <output x-text="v">{{ min_rating }}</output></label>
+    <label for="min_rating">Only players rated at least <output x-text="v">{{ min_rating }}</output> OVR</label>
     <input id="min_rating" name="min_rating" type="range" min="50" max="95" x-model="v" value="{{ min_rating }}">
   </div>
   <noscript><button>Apply</button></noscript>

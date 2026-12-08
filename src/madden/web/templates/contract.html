@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import family_select %}
 {% block content %}
-<p>Forecast impact priced on the veteran market's impact → cap-share curve (isotonic fit), minus what the player
-  actually costs. Rookie deals dominate by construction: that is the point of the draft.</p>
+<p class="lede">Who gives a team the most for its money? Forecast impact priced on the veteran market's impact → cap-share curve (isotonic fit), minus what the player
+  actually costs. <b>Rookie deals dominate by construction</b>: that is the point of the draft.</p>
 <form class="filters" action="/ui/contract" method="get"
       hx-get="/ui/contract" hx-trigger="change" hx-target="#board" hx-push-url="true">
   <input type="hidden" name="snapshot" value="{{ snapshot }}">
