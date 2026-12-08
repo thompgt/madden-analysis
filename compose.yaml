@@ -1,0 +1,29 @@
+# Local stack: build the warehouse once, then serve it.
+#   docker compose run --rm pipeline       # ingest + build + train into ./data (needs ~/.kaggle/kaggle.json)
+#   docker compose up api app              # http://localhost:8000/docs and http://localhost:8501
+services:
+  pipeline:
+    build: .
+    command: ["madden", "all"]
+    volumes:
+      - ./data:/data
+      - ~/.kaggle:/home/madden/.kaggle:ro
+    profiles: ["batch"]
+
+  api:
+    build: .
+    ports: ["8000:8000"]
+    volumes:
+      - ./data:/data:ro
+
+  app:
+    build: .
+    command: ["madden", "app"]
+    environment:
+      STREAMLIT_SERVER_ADDRESS: 0.0.0.0
+      STREAMLIT_SERVER_HEADLESS: "true"
+    ports: ["8501:8501"]
+    volumes:
+      - ./data:/data:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
