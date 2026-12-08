@@ -146,6 +146,7 @@ def load_snapshot(snapshot: MaddenSnapshot) -> pd.DataFrame:
             "height_in": pd.to_numeric(df.get("height"), errors="coerce"),
             "weight_lb": pd.to_numeric(df.get("weight"), errors="coerce"),
             "college": df.get("college"),
+            "dominant_hand": df.get("dominant_hand"),
         }
     )
     out["position_group"] = [_position_group(p, a) for p, a in zip(out["position"], out["archetype"], strict=True)]

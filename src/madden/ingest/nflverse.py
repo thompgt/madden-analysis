@@ -40,6 +40,10 @@ def _player_stats(season: int) -> pl.DataFrame:
     return nfl.load_player_stats(seasons=[season], summary_level="week")
 
 
+def _player_stats_reg(season: int) -> pl.DataFrame:
+    return nfl.load_player_stats(seasons=[season], summary_level="reg")
+
+
 def _team_stats(season: int) -> pl.DataFrame:
     return nfl.load_team_stats(seasons=[season], summary_level="week")
 
@@ -58,6 +62,8 @@ TABLES: tuple[Table, ...] = (
     Table("contracts", nfl.load_contracts, seasonal=False, drop_cols=("cols",)),
     Table("draft_picks", lambda: nfl.load_draft_picks(seasons=True), seasonal=False),
     Table("player_stats_week", _player_stats, seasonal=True),
+    # official season totals (e.g. CPOE is computed from plays, so it can't be re-derived from weeks)
+    Table("player_stats_reg", _player_stats_reg, seasonal=True),
     Table("team_stats_week", _team_stats, seasonal=True),
     Table("snap_counts", lambda s: nfl.load_snap_counts(seasons=[s]), seasonal=True, first_season=2012),
     Table("pfr_def_week", _pfr("def"), seasonal=True, first_season=2018),

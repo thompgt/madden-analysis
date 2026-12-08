@@ -132,6 +132,7 @@ def build() -> dict[str, Any]:
         ratings = build_madden_ratings(con)
         build_player_match(con, ratings)
         build_player_snapshot(con)
+        warehouse.run_sql_file(con, "marts.sql")
         build_features(con)
         diag = match_diagnostics(con)
     out = get_settings().data_dir / "processed" / "match_stats.json"
