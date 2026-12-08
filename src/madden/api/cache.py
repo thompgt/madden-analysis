@@ -13,14 +13,12 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar
+from typing import Any
 
 import duckdb
 
 from madden.config import get_settings
 
-P = ParamSpec("P")
-R = TypeVar("R")
 
 MAX_ENTRIES = 512
 
@@ -49,7 +47,7 @@ def _key_arg(x: Any) -> Any:
     return None if isinstance(x, duckdb.DuckDBPyConnection) else x
 
 
-def cached(fn: Callable[P, R]) -> Callable[P, R]:
+def cached[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     """Cache ``fn`` by its (non-connection) arguments and the current data stamp.
 
     Returned objects are shared between callers, so callers must not mutate them.
