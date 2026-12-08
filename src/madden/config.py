@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     mlflow_tracking_uri: str = f"sqlite:///{(REPO_ROOT / 'mlflow.db').as_posix()}"
     mlflow_artifact_uri: str = (REPO_ROOT / "mlartifacts").as_uri()
     mlflow_experiment: str = "madden-impact"
+    registered_model: str = "madden-impact"  # MLflow Model Registry name; alias "champion" serves
+    automl_time_budget: float = 60.0  # seconds of FLAML search per training window
+    drift_max_share: float = 0.35  # fail scoring if more features than this shift majorly (PSI > 0.25)
+    promotion_alpha: float = 0.05  # a challenger replaces the champion only if p < alpha
     # first and last NFL seasons pulled from nflverse; 2018 is the first season with PFR advanced stats
     first_season: int = 2018
     last_season: int = 2025
