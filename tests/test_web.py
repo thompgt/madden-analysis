@@ -113,3 +113,15 @@ def test_contract_htmx_family_filter(client: TestClient) -> None:
 def test_model_scorecard_has_fold_columns(client: TestClient) -> None:
     t = client.get("/ui/model").text
     assert "lightgbm_all" in t and "m23_launch" in t and "m24_wk13" in t and "0.335" in t
+
+
+def test_release_picker_keeps_current_filters(client: TestClient) -> None:
+    t = client.get("/ui/gap?direction=underrated&min_rating=60").text
+    assert '<form method="get" action="/ui/gap">' in t
+    assert '<input type="hidden" name="direction" value="underrated">' in t
+    assert '<input type="hidden" name="min_rating" value="60">' in t
+
+
+def test_history_restore_gets_full_page(client: TestClient) -> None:
+    r = client.get("/ui/gap", headers={**HX, "HX-History-Restore-Request": "true"})
+    assert "<html" in r.text
