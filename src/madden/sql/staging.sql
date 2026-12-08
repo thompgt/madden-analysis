@@ -84,3 +84,53 @@ SELECT
     TRY_CAST(draft_round AS INTEGER)      AS draft_round
 FROM raw.contracts
 WHERE gsis_id IS NOT NULL AND apy > 0;
+
+CREATE OR REPLACE TABLE staging.pfr_rec_week AS
+SELECT
+    p.gsis_id, d.season, d.week, d.team AS team_abbr,
+    d.receiving_drop, d.receiving_broken_tackles, d.rushing_broken_tackles
+FROM raw.pfr_rec_week d
+JOIN staging.players p ON p.pfr_id = d.pfr_player_id
+WHERE d.game_type = 'REG';
+
+-- One row per regular-season scrimmage play (dropbacks and designed runs), with the NGS/FTN
+-- pressure flag and time to throw from participation. Two-point tries and no-plays are excluded.
+CREATE OR REPLACE TABLE staging.play AS
+SELECT
+    b.game_id, CAST(b.play_id AS INTEGER) AS play_id, CAST(b.season AS INTEGER) AS season,
+    CAST(b.week AS INTEGER) AS week, b.posteam AS team_abbr, b.defteam AS opp_abbr,
+    CAST(b.down AS INTEGER) AS down, b.ydstogo, b.yardline_100,
+    b.qb_dropback = 1                                     AS dropback,
+    b.qb_dropback = 0 AND b.rush_attempt = 1              AS designed_run,
+    COALESCE(b.sack, 0) = 1                               AS sack,
+    COALESCE(b.qb_hit, 0) = 1                             AS qb_hit,
+    COALESCE(b.qb_scramble, 0) = 1                        AS scramble,
+    COALESCE(b.pass_attempt, 0) = 1 AND COALESCE(b.sack, 0) = 0 AS pass_attempt,
+    -- pressure is charted on dropbacks only; a sack or QB hit is always pressure
+    CASE WHEN b.qb_dropback = 1
+         THEN COALESCE(p.was_pressure, FALSE) OR COALESCE(b.sack, 0) = 1 OR COALESCE(b.qb_hit, 0) = 1
+    END                                                   AS pressure,
+    p.was_pressure IS NOT NULL                            AS pressure_charted,
+    p.time_to_throw,
+    b.passer_player_id AS passer_id, b.rusher_player_id AS rusher_id, b.receiver_player_id AS receiver_id,
+    b.epa, b.cpoe, b.air_yards, b.yards_after_catch,
+    COALESCE(b.complete_pass, 0) = 1                      AS complete,
+    COALESCE(b.interception, 0) = 1                       AS interception,
+    COALESCE(b.touchdown, 0) = 1                          AS touchdown,
+    COALESCE(b.first_down, 0) = 1                         AS first_down,
+    b.yardline_100 <= 20                                  AS red_zone,
+    p.offense_players
+FROM raw.pbp b
+LEFT JOIN raw.participation p ON p.nflverse_game_id = b.game_id AND p.play_id = b.play_id
+WHERE b.season_type = 'REG'
+  AND COALESCE(b.two_point_attempt, 0) = 0
+  AND b.play_type IN ('pass', 'run')
+  AND b.epa IS NOT NULL;
+
+-- Who was on the field: one row per offensive player per play (participation lists gsis ids).
+CREATE OR REPLACE TABLE staging.play_offense AS
+SELECT pl.game_id, pl.play_id, pl.season, pl.week, pl.team_abbr, u.gsis_id, pp.nfl_position_group AS pos
+FROM staging.play pl,
+     UNNEST(string_split(pl.offense_players, ';')) AS u(gsis_id)
+LEFT JOIN staging.players pp USING (gsis_id)
+WHERE pl.offense_players IS NOT NULL AND u.gsis_id <> '';
