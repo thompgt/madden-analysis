@@ -2,7 +2,8 @@
 # One image, three roles: API (default), Streamlit app, or the batch pipeline (`madden all`).
 # Data lives on a mounted volume at /data; the image itself is stateless.
 
-FROM ghcr.io/astral-sh/uv:0.11.18-python3.12-bookworm-slim AS build
+FROM python:3.12-slim-bookworm AS build
+COPY --from=ghcr.io/astral-sh/uv:0.11.18 /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # dependencies first: cached unless the lockfile changes
