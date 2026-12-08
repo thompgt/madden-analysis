@@ -337,7 +337,6 @@ def train_and_register(allow_drift: bool = False, time_budget: float | None = No
             coverage.to_csv(out_dir / "calibration.csv", index=False)
             oof.to_parquet(out_dir / "oof.parquet", index=False)
             mlflow.log_artifact(str(out_dir / "calibration.csv"))
-            mlflow.log_artifact(str(out_dir / "oof.parquet"), artifact_path="selection")
             mlflow.log_dict({"serving": serving, "comparisons": [c.as_dict() for c in comparisons]},
                             "comparisons.json")  # fmt: skip
             if len(coverage):
@@ -345,6 +344,8 @@ def train_and_register(allow_drift: bool = False, time_budget: float | None = No
                     "interval80.coverage", float(np.average(coverage["coverage"], weights=coverage["n"]))
                 )
 
+        # on the parent run, next to the registered model: the next run's promotion gate reads it there
+        mlflow.log_artifact(str(out_dir / "oof.parquet"), artifact_path="selection")
         champ = registry.current_champion(settings.registered_model)
         decision = registry.decide(serving, fp["feature_set"], oof, labels, champ, settings.promotion_alpha)
         served = serving

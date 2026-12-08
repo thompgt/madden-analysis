@@ -248,7 +248,7 @@ simpler candidate, in which case the simpler one is served. Latest run:
 | Candidate | 2022 | 2023 | 2025 | Mean r |
 |---|---:|---:|---:|---:|
 | Ridge, public data | 0.296 | 0.221 | 0.241 | 0.253 |
-| AutoML (FLAML), public data | | | | 0.241 |
+| AutoML (FLAML), public data | 0.241 | 0.243 | 0.240 | 0.241 |
 | **LightGBM, public data (served)** | 0.327 | 0.245 | 0.295 | **0.289** |
 
 LightGBM beat ridge by +0.036 r (95% CI +0.012 to +0.061, p = 0.006). AutoML chose random forest
