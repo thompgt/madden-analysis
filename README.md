@@ -5,8 +5,6 @@
 and measures how much the Madden rating adds beyond public stats. The answers are served through an API
 and a Streamlit app: player forecasts with uncertainty, "overrated / underrated" boards, and contract value.
 
-[![CI](https://github.com/thompgt/madden-analysis/actions/workflows/ci.yml/badge.svg)](https://github.com/thompgt/madden-analysis/actions/workflows/ci.yml)
-
 ## Tech stack
 
 ![Python](https://img.shields.io/badge/Python_3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
@@ -23,7 +21,6 @@ and a Streamlit app: player forecasts with uncertainty, "overrated / underrated"
 ![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3F4F75?style=for-the-badge&logo=plotly&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
-![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)
 ![Jupyter](https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white)
 
 | Layer | Tools |
@@ -37,7 +34,7 @@ and a Streamlit app: player forecasts with uncertainty, "overrated / underrated"
 | Experiment tracking | **MLflow** (SQLite backend, logged params, metrics, model artifacts) |
 | Serving | **FastAPI** + Pydantic v2 (OpenAPI docs), **Streamlit** + Plotly front end |
 | Quality | **ruff** (lint + format), **mypy** (strict-ish, pandas-stubs), **pytest** + coverage, pre-commit |
-| Delivery | **Docker** (multi-stage, non-root), Docker Compose, **GitHub Actions** CI |
+| Delivery | **Docker** (multi-stage, non-root), Docker Compose |
 | Analysis | Jupyter notebooks, statsmodels, seaborn / matplotlib |
 
 ## Quickstart
@@ -224,6 +221,3 @@ uv run ruff check src tests && uv run ruff format --check src tests
 uv run mypy
 uv run pytest                 # integration tests auto-skip without a built warehouse
 ```
-
-CI (GitHub Actions) runs lint, format, type checks and tests, and builds the Docker image on every push
-and pull request.
