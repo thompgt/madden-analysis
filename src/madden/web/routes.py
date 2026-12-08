@@ -138,8 +138,9 @@ def player_page(
     card = _card(db, id) if id else {}
     picks = {}
     if not id and not q:  # empty state: give people somewhere to start instead of a blank page
-        picks = {d.value: api.madden_gap(db, direction=d, snapshot=snapshot, family=None, min_rating=75.0, limit=5)
-                 for d in api.Direction}
+        picks = {d.value: api.madden_gap(db, direction=d, snapshot=snapshot, family=None,
+                                         min_rating=75.0, limit=5)
+                 for d in api.Direction}  # fmt: skip
     return page(request, db, "player.html", snapshot, tab="player", q=q or "",
                 hits=_search(db, q, snapshot), selected=id, picks=picks, **card)  # fmt: skip
 
