@@ -97,3 +97,19 @@ def test_gap_htmx_filter_returns_table_only(client: TestClient) -> None:
 def test_gap_empty_and_invalid_filters(client: TestClient) -> None:
     assert "No players match these filters" in client.get("/ui/gap?min_rating=95&family=FRONT").text
     assert client.get("/ui/gap?min_rating=20").status_code == 422
+
+
+def test_contract_page_ranked_by_surplus(client: TestClient) -> None:
+    t = client.get("/ui/contract").text
+    assert "<html" in t and t.index("Drake Maye") < t.index("Josh Allen")
+    assert "+15.0%" in t and "-6.0%" in t
+
+
+def test_contract_htmx_family_filter(client: TestClient) -> None:
+    r = client.get("/ui/contract?family=FRONT", headers=HX)
+    assert "<html" not in r.text and "Vita Vea" in r.text and "Josh Allen" not in r.text
+
+
+def test_model_scorecard_has_fold_columns(client: TestClient) -> None:
+    t = client.get("/ui/model").text
+    assert "lightgbm_all" in t and "m23_launch" in t and "m24_wk13" in t and "0.335" in t

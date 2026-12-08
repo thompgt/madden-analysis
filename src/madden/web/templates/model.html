@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import th, td %}
+{% block content %}
+<p>Rolling-origin, out-of-time evaluation: each fold trains on earlier Madden releases only and scores the next.
+  Metric: reliability-weighted Pearson r between forecast and realised impact.</p>
+<table x-data="sortable">
+  <thead><tr>
+    {{ th(0, "Model") }}{{ th(1, "Mean Pearson r", true) }}{{ th(2, "Mean RMSE", true) }}
+    {% for f in folds %}{{ th(loop.index + 2, f, true) }}{% endfor %}
+  </tr></thead>
+  <tbody>
+    {% for m in models %}
+    <tr>
+      <td><code>{{ m.model }}</code></td>
+      {{ td(m.mean_pearson, m.mean_pearson | num(3)) }}{{ td(m.mean_rmse, m.mean_rmse | num(3)) }}
+      {% for f in folds %}{% set v = m.folds.get(f) %}{{ td(v, v | num(3)) }}{% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Compare <code>madden_rating_only</code> with <code>production_only</code> and
+  <code>lightgbm_no_madden</code> vs <code>lightgbm_all</code> to see how much Madden ratings add beyond public stats.</p>
+{% endblock %}

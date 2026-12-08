@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import family_select %}
+{% block content %}
+<p>Forecast impact priced on the veteran market's impact → cap-share curve (isotonic fit), minus what the player
+  actually costs. Rookie deals dominate by construction: that is the point of the draft.</p>
+<form class="filters" action="/ui/contract" method="get"
+      hx-get="/ui/contract" hx-trigger="change" hx-target="#board" hx-push-url="true">
+  <input type="hidden" name="snapshot" value="{{ snapshot }}">
+  <div>{{ family_select(families, family) }}</div>
+  <noscript><button>Apply</button></noscript>
+</form>
+<div id="board">{% include "partials/_contract.html" %}</div>
+{% endblock %}

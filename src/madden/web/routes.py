@@ -151,3 +151,17 @@ def gap_page(
                           min_rating=float(min_rating), limit=25)  # fmt: skip
     return board(request, db, "gap.html", snapshot, tab="gap", rows=rows, direction=direction.value,
                  family=family, min_rating=min_rating)  # fmt: skip
+
+
+@router.get("/contract")
+def contract_page(request: Request, db: DB, snapshot: str | None = None, family: str = "") -> Response:
+    rows = api.contract_surplus(db, snapshot=snapshot, family=family or None, limit=25)
+    return board(request, db, "contract.html", snapshot, tab="contract", rows=rows, family=family)
+
+
+# --------------------------------------------------------------------------- model scorecard
+@router.get("/model")
+def model_page(request: Request, db: DB, snapshot: str | None = None) -> Response:
+    models = api.model_summary()
+    folds = list(dict.fromkeys(f for m in models for f in m.folds))
+    return page(request, db, "model.html", snapshot, tab="model", models=models, folds=folds)
