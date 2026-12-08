@@ -94,3 +94,35 @@ class ModelSummary(BaseModel):
     folds: dict[str, float] = Field(description="Out-of-time weighted Pearson r per test snapshot")
     mean_pearson: float
     mean_rmse: float
+
+
+class AutoMLChoice(BaseModel):
+    fold: str
+    learner: str
+    validation_pearson: dict[str, float] = Field(description="Best validation Pearson r per learner tried")
+
+
+class Coverage(BaseModel):
+    fold: str
+    family: str
+    n: int
+    coverage: float = Field(description="Share of outcomes inside the 80% interval, out of time")
+
+
+class DriftSummary(BaseModel):
+    snapshot_id: str
+    checked: int
+    major: int
+    share: float = Field(description="Share of features with a major shift (PSI > 0.25 or missingness jump)")
+
+
+class PipelineStatus(BaseModel):
+    selected: str = Field(description="Model chosen by out-of-time selection this run")
+    served: str = Field(description="Model whose predictions the app serves (the registry champion's spec)")
+    registry_version: str
+    promoted: bool
+    reason: str
+    comparisons: list[dict[str, float | str | int]]
+    automl: list[AutoMLChoice]
+    coverage: list[Coverage]
+    drift: list[DriftSummary]

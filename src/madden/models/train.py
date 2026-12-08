@@ -369,6 +369,10 @@ def train_and_register(allow_drift: bool = False, time_budget: float | None = No
             decision.promote,
         )  # fmt: skip
         write_predictions(fitted, served, bundle["halfwidth"], curves, run.info.run_id)
+        selection = {"selected": serving, "served": served, "registry_version": version,
+                     "promoted": decision.promote, "reason": decision.reason,
+                     "comparisons": [c.as_dict() for c in comparisons]}  # fmt: skip
+        (out_dir / "selection.json").write_text(json.dumps(selection, indent=2))
         mlflow.set_tags({"selected_model": serving, "served_model": served, "registry_version": version,
                          "promoted": str(decision.promote), "status": "ok"})  # fmt: skip
 

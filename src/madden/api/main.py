@@ -22,12 +22,16 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 
 from madden import __version__
 from madden.api.schemas import (
+    AutoMLChoice,
     Contract,
+    Coverage,
+    DriftSummary,
     Factor,
     Family,
     Health,
     ModelSummary,
     Outcome,
+    PipelineStatus,
     PlayerDetail,
     PlayerSummary,
     Prediction,
@@ -300,6 +304,31 @@ def model_summary() -> list[ModelSummary]:
                                 mean_pearson=round(float(g["pearson"].mean()), 4),
                                 mean_rmse=round(float(g["rmse"].mean()), 4)))  # fmt: skip
     return sorted(out, key=lambda s: -s.mean_pearson)
+
+
+@app.get("/model/pipeline", response_model=PipelineStatus, tags=["model"])
+def model_pipeline() -> PipelineStatus:
+    """Latest training run: selection and registry decision, AutoML picks, calibration, drift."""
+    d = get_settings().models_dir
+    if not (d / "selection.json").exists():
+        raise HTTPException(503, "no AutoML training run yet: run `madden train`")
+    sel = json.loads((d / "selection.json").read_text())
+    automl = pd.read_csv(d / "automl.csv")
+    learners = [c for c in automl.columns if c not in ("fold", "learner")]
+    cov = pd.read_csv(d / "calibration.csv")
+    drift = pd.read_csv(d / "drift.csv")
+    checked = drift[drift["psi"].notna() | (drift["missing_shift"] > 0.5)]
+    drift_rows = [DriftSummary(snapshot_id=str(s), checked=len(g), major=int(g["major"].sum()),
+                               share=round(float(g["major"].mean()), 3))
+                  for s, g in checked.groupby("snapshot_id", sort=False)]  # fmt: skip
+    return PipelineStatus(
+        **sel,
+        automl=[AutoMLChoice(fold=r["fold"], learner=r["learner"],
+                             validation_pearson={k: float(r[k]) for k in learners if pd.notna(r[k])})
+                for r in automl.to_dict(orient="records")],
+        coverage=[Coverage.model_validate(r) for r in cov.to_dict(orient="records")],
+        drift=drift_rows,
+    )  # fmt: skip
 
 
 # --------------------------------------------------------------------------- web UI
