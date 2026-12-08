@@ -217,7 +217,7 @@ from before OL was modelled. On identical targets, the position-specific feature
 Madden), WR 0.314 → 0.328, TE 0.110 → 0.132.
 
 **Serving outputs** (`marts.predictions`): forecast impact z from the selected public-data model (see
-[AutoML and MLflow](#automl-and-mlflow)) with an 80% split-conformal interval. The **Madden gap** is the
+[AutoML and MLflow](#automl-and-mlflow)) with an 80% split-conformal interval for the shrunk outcome. The **Madden gap** is the
 impact the rating alone implies minus that public-data forecast (positive = overrated), so it measures
 Madden against what public data expects. **Fair cap share** comes from an isotonic curve of veteran cap share vs forecast impact, and
 **cap surplus** is fair share minus actual APY share. Each prediction carries its top SHAP factors.
@@ -291,8 +291,16 @@ overrides it. The real releases sit at 13–29%, mostly from team-level features
 distinct values per release.
 
 **Interval calibration.** Coverage is measured honestly: fold k's 80% interval uses only the residuals
-of folds before k. Out of time the intervals cover **71%** of outcomes, not 80%. They're too narrow for
-some families and releases (WR, FRONT and DB in particular), so read the card's range as optimistic.
+of folds before k. Intervals cover the **noise-filtered (empirical-Bayes shrunk) outcome**, the number
+the player card shows as "actually delivered". Each family's width is its median error times one pooled
+quantile, so small families don't get erratic widths. Out of time they cover **84%** of outcomes, and
+the worst family 76–78%.
+
+The first version covered the raw outcome and reached only 71% (52–55% for the worst families). Raw
+error is dominated by how many snaps a player happens to get in the window: the 80th-percentile error
+is 4.1 for the least reliable quarter of outcomes vs 1.5 for the most reliable. In-season releases
+also leave only a few weeks to judge. Neither is known at forecast time, so the interval targets the
+quantity the app actually compares against.
 
 **Versioning.** `data/raw` is tracked by **DVC** (`data/raw.dvc`); add a remote with
 `uv run dvc remote add -d storage <path-or-url>` and `uv run dvc push` to share it. The warehouse and
@@ -326,7 +334,7 @@ request into `master`/`main`. Integration tests need the real warehouse, so they
 - Two releases are launch snapshots and two are in-season, so the folds mix regimes.
 - Impact metrics are box-score/EPA based and don't credit scheme, blocking or coverage that leaves no
   trace in public data.
-- Out-of-time 80% intervals cover about 71% of outcomes (see Interval calibration above).
+- Intervals describe the noise-filtered outcome. A player's raw per-play rate over a short window can land well outside them.
 - Contract value uses APY only (no guarantees or structure), and "fair" is relative to the veteran
   market, so rookie contracts top the surplus board by construction.
 
