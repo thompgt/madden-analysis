@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     first_season: int = 2018
     last_season: int = 2025
     name_match_threshold: float = 85.0
+    log_format: str = "text"  # "text" for terminals, "json" for one JSON object per line
 
     @property
     def raw_dir(self) -> Path:

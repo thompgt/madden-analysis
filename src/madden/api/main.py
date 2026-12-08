@@ -41,6 +41,7 @@ from madden.api.schemas import (
 )
 from madden.config import SNAPSHOTS, SNAPSHOTS_BY_ID, get_settings
 from madden.features.impact import FAMILIES, FAMILY, UNITS
+from madden.logs import RequestLogMiddleware
 
 app = FastAPI(
     title="Madden vs Reality",
@@ -49,6 +50,7 @@ app = FastAPI(
     "the gap between what a player's Madden rating implies and what the full model expects, "
     "and the contract value of that forecast.",
 )
+app.add_middleware(RequestLogMiddleware)
 
 ATTRIBUTES_SHOWN = [
     "rating", "speed", "acceleration", "agility", "strength", "awareness", "play_recognition",

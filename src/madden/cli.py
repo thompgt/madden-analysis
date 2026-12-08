@@ -23,15 +23,17 @@ from madden.config import REPO_ROOT
 app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__)
 
 
+LogFormat = Annotated[str | None, typer.Option(help="text or json (default: MADDEN_LOG_FORMAT, else text).")]
+
+
 @app.callback()
-def _setup(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
-    )
-    for noisy in ("mlflow", "alembic", "urllib3", "httpx"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+def _setup(
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False, log_format: LogFormat = None
+) -> None:
+    from madden.config import get_settings
+    from madden.logs import configure
+
+    configure(log_format or get_settings().log_format, logging.DEBUG if verbose else logging.INFO)
 
 
 @app.command()
@@ -115,7 +117,7 @@ def api(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> None
     """Serve the REST API (docs at /docs) and the web UI (at /)."""
     import uvicorn
 
-    uvicorn.run("madden.api.main:app", host=host, port=port, reload=reload)
+    uvicorn.run("madden.api.main:app", host=host, port=port, reload=reload, log_config=None)
 
 
 if __name__ == "__main__":
