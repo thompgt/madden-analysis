@@ -1,0 +1,19 @@
+{# Sortable column header for tables with x-data="sortable". #}
+{% macro th(i, label, num=false, title=none) -%}
+<th :aria-sort="dir({{ i }})" class="{{ 'num' if num }}" {% if title %}title="{{ title }}"{% endif %}>
+  <button type="button" @click="sort({{ i }})">{{ label }}</button></th>
+{%- endmacro %}
+
+{# Numeric cell: formatted text, raw value in data-v for sorting. #}
+{% macro td(v, text) -%}
+<td class="num" data-v="{{ '' if v is none else v }}">{{ text }}</td>
+{%- endmacro %}
+
+{# Family dropdown shared by the leaderboards. #}
+{% macro family_select(families, family, id="family") -%}
+<label for="{{ id }}">Family</label>
+<select id="{{ id }}" name="family">
+  <option value="">All</option>
+  {% for f in families %}<option {% if f.family == family %}selected{% endif %}>{{ f.family }}</option>{% endfor %}
+</select>
+{%- endmacro %}

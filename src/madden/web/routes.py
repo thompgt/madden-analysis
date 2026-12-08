@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -128,3 +128,26 @@ def player_card(request: Request, db: DB, id: str) -> Response:
 def player_similar(request: Request, db: DB, id: str) -> Response:
     rows = api.similar(id, db, k=5)
     return templates.TemplateResponse(request, "partials/_similar.html", {"rows": rows})
+
+
+# --------------------------------------------------------------------------- leaderboards
+def board(request: Request, db: Any, template: str, snapshot: str | None, **ctx: Any) -> Response:
+    """Full page for plain requests; just the table fragment for HTMX filter changes."""
+    if is_htmx(request) and not request.headers.get("HX-History-Restore-Request"):
+        return templates.TemplateResponse(request, f"partials/_{template}", ctx)
+    return page(request, db, template, snapshot, **ctx)
+
+
+@router.get("/gap")
+def gap_page(
+    request: Request,
+    db: DB,
+    snapshot: str | None = None,
+    direction: api.Direction = api.Direction.overrated,
+    family: str = "",
+    min_rating: Annotated[int, Query(ge=50, le=95)] = 70,
+) -> Response:
+    rows = api.madden_gap(db, direction=direction, snapshot=snapshot, family=family or None,
+                          min_rating=float(min_rating), limit=25)  # fmt: skip
+    return board(request, db, "gap.html", snapshot, tab="gap", rows=rows, direction=direction.value,
+                 family=family, min_rating=min_rating)  # fmt: skip

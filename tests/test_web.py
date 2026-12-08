@@ -79,3 +79,21 @@ def test_similar_fragment(client: TestClient) -> None:
 def test_missing_player_card_goes_to_toast(client: TestClient) -> None:
     r = client.get("/ui/player/card?id=nope", headers=HX)
     assert r.status_code == 404 and r.headers["HX-Retarget"] == "#toast"
+
+
+def test_gap_page_defaults_to_overrated(client: TestClient) -> None:
+    t = client.get("/ui/gap").text
+    assert "<html" in t and 'value="overrated" checked' in t
+    assert t.index("Vita Vea") < t.index("Josh Allen")  # biggest positive gap first
+    assert 'x-data="sortable"' in t and 'data-v="1.5"' in t
+
+
+def test_gap_htmx_filter_returns_table_only(client: TestClient) -> None:
+    r = client.get("/ui/gap?direction=underrated&family=QB&min_rating=50", headers=HX)
+    assert "<html" not in r.text and "<table" in r.text
+    assert r.text.index("Drake Maye") < r.text.index("Josh Allen") and "Vita Vea" not in r.text
+
+
+def test_gap_empty_and_invalid_filters(client: TestClient) -> None:
+    assert "No players match these filters" in client.get("/ui/gap?min_rating=95&family=FRONT").text
+    assert client.get("/ui/gap?min_rating=20").status_code == 422

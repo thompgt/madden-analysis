@@ -1,0 +1,20 @@
+{% from "_macros.html" import th, td %}
+{% if not rows %}
+<div class="alert info">No players match these filters.</div>
+{% else %}
+<table x-data="sortable">
+  <thead><tr>
+    {{ th(0, "Name") }}{{ th(1, "Team") }}{{ th(2, "Position") }}{{ th(3, "Madden", true) }}
+    {{ th(4, "Forecast impact z", true) }}{{ th(5, "Madden gap", true, "Rating-implied impact minus forecast") }}
+  </tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td><a href="/ui/player?snapshot={{ r.snapshot_id }}&q={{ r.name | urlencode }}&id={{ r.madden_id | urlencode }}">{{ r.name }}</a></td>
+      <td>{{ r.team }}</td><td>{{ r.position }}</td>
+      {{ td(r.madden_rating, r.madden_rating | num) }}{{ td(r.impact_z, r.impact_z | signed) }}{{ td(r.madden_gap, r.madden_gap | signed) }}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
