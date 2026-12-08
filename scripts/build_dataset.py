@@ -1,37 +1,57 @@
-"""Fuzzy-match Madden 26 ratings <-> real-world 2025 NFL stats/salary into one table.
+"""Match Madden 26 ratings <-> real-world 2025 NFL players, stats, and contracts.
 
 There's no shared player ID between the Madden ratings (Kaggle/EA export) and
-the nflverse tables (stats, contracts, bios), so matching is done by full
-name similarity (rapidfuzz), blocked by team + broad position group to keep
-the comparison space small and avoid false positives between different
-players who share a name. NFL rosters are ~53 players/team, so team-blocked
-name matching is far more constrained (and reliable) than fifa-analysis's
-cross-league, age-blocked FC26<->Transfermarkt/Sofascore match.
+nflverse, so each Madden player is first resolved to an nflverse `gsis_id`,
+and everything real-world (2025 stats, bio/draft info, the contract in force
+during 2025) is then joined on that ID.
 
-The nflverse side is assembled first (stats + bios joined on `gsis_id`,
-contracts joined on `gsis_id` where available), then that combined table is
-fuzzy-matched to Madden.
+Resolution runs in tiers, most reliable first. Each Madden player and each
+nflverse player can be claimed at most once (one-to-one):
+
+  1. name_dob        exact normalized name + exact birth date
+  2. name_dob_near   exact normalized name + birth date that differs only by a
+                     data-entry slip (same date in an adjacent year, same
+                     month/day-of-month digits swapped, or within 31 days)
+  3. fuzzy_dob       similar name (nickname-aware) + exact birth date
+  4. fuzzy_team      similar name (nickname-aware) + same 2025 team (from the
+                     2025 stats table) + compatible position family
+
+Birth date is the anchor because it disambiguates homonyms that a name+team
+blocker can't (e.g. "Patrick Surtain II" vs his father, or two different
+"Byron Young"s). Position is deliberately *not* used as a hard block in tiers
+1-3: nflverse labels most edge rushers `LB`/`OLB` and many interior linemen
+`DE`, so the previous team+position-group blocking silently failed on ~150
+front-seven starters (Micah Parsons, Chris Jones, Cameron Heyward, ...).
+
+Contracts: nflverse's contracts table is a *current* snapshot (it was pulled
+during the 2026 offseason, so `is_active` means "active now", and most active
+deals were signed in 2026). For a 2025-season analysis we instead take the
+contract in force during 2025: signed in or before 2025 with a span covering
+2025, most recently signed first, ties broken by higher APY.
 
 Outputs:
   data/processed/madden_clean.csv     full Madden ratings dataset, lightly cleaned
-  data/processed/players_merged.csv   Madden players matched to 2025 stats / salary
+  data/processed/players_merged.csv   Madden players + matched 2025 stats / bio / contract
   data/processed/match_stats.json     match-rate diagnostics
+  data/processed/match_audit.csv      every Madden player's match tier/score, for review
 """
 
 import json
 import os
+import re
 import unicodedata
 
 import pandas as pd
-from rapidfuzz import fuzz, process
+from rapidfuzz import fuzz
 
 RAW_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "raw")
 PROC_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "processed")
 
+SEASON = 2025
 NAME_MATCH_THRESHOLD = 85
+MATCH_TIERS = ["name_dob", "name_dob_near", "fuzzy_dob", "fuzzy_team"]
 
-# Madden's granular position labels -> broad position group used for match blocking
-# and for position-specific analysis in the notebooks.
+# Madden's granular position labels -> broad position group used in the notebooks.
 MADDEN_POSITION_GROUP = {
     "Quarterback": "QB",
     "Halfback": "RB",
@@ -57,57 +77,81 @@ MADDEN_POSITION_GROUP = {
     "Long Snapper": "ST",
 }
 
-# nflverse (stats/contracts) position codes -> the same broad groups
-NFLVERSE_POSITION_GROUP = {
+# Position *families* used only as a sanity check in the team-based fuzzy tier.
+# Families are wide on purpose: the two sources disagree on EDGE/LB/DL labels,
+# and players move between WR/RB/TE or CB/S.
+POSITION_FAMILY = {
     "QB": "QB",
-    "RB": "RB",
-    "FB": "RB",
-    "WR": "WR",
-    "TE": "TE",
-    "OT": "OL",
+    "RB": "SKILL", "WR": "SKILL", "TE": "SKILL",
     "OL": "OL",
-    "G": "OL",
-    "LG": "OL",
-    "RG": "OL",
-    "LT": "OL",
-    "RT": "OL",
-    "C": "OL",
-    "DE": "EDGE",
-    "ED": "EDGE",
-    "OLB": "EDGE",
-    "DT": "DL",
-    "NT": "DL",
-    "IDL": "DL",
-    "DL": "DL",
-    "LB": "LB",
-    "ILB": "LB",
-    "MLB": "LB",
-    "CB": "DB",
+    "EDGE": "FRONT", "DL": "FRONT", "LB": "FRONT",
     "DB": "DB",
-    "S": "DB",
-    "SAF": "DB",
-    "FS": "DB",
-    "K": "ST",
-    "P": "ST",
-    "LS": "ST",
+    "ST": "ST",
 }
+NFLVERSE_POSITION_FAMILY = {
+    "QB": "QB",
+    "RB": "SKILL", "FB": "SKILL", "WR": "SKILL", "TE": "SKILL",
+    "OT": "OL", "OL": "OL", "G": "OL", "LG": "OL", "RG": "OL", "LT": "OL", "RT": "OL", "C": "OL",
+    "DE": "FRONT", "ED": "FRONT", "OLB": "FRONT", "DT": "FRONT", "NT": "FRONT", "IDL": "FRONT",
+    "DL": "FRONT", "LB": "FRONT", "ILB": "FRONT", "MLB": "FRONT",
+    "CB": "DB", "DB": "DB", "S": "DB", "SAF": "DB", "FS": "DB", "SS": "DB",
+    "K": "ST", "P": "ST", "LS": "ST",
+}
+
+_SUFFIX_RE = re.compile(r"\s+(jr|sr|ii|iii|iv|v)$")
 
 
 def normalize_name(name):
+    """Lowercase ASCII name with punctuation and generational suffixes removed.
+
+    "D.J. Reader" -> "dj reader", "Tre' Harris" -> "tre harris",
+    "Gervon Dexter Sr" -> "gervon dexter", "Patrick Surtain II" -> "patrick surtain".
+    """
     if pd.isna(name):
         return ""
     name = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode()
-    name = name.lower().strip()
-    for suffix in (" jr.", " jr", " sr.", " sr", " ii", " iii", " iv"):
-        if name.endswith(suffix):
-            name = name[: -len(suffix)].strip()
+    name = name.lower().replace(".", "").replace("'", "").replace("-", " ")
+    name = re.sub(r"\s+", " ", name).strip()
+    name = _SUFFIX_RE.sub("", name).strip()
     return name
 
 
+def name_similarity(a, b):
+    """Name similarity in [0, 100], nickname-aware.
+
+    Plain token_sort_ratio misses common first-name variants ("chig okonkwo" vs
+    "chigoziem okonkwo", "foye oluokun" vs "foyesade oluokun"). If last names
+    match exactly and one first name is a prefix of the other (or they share a
+    3-letter stem, e.g. kenny/kenneth), treat it as a strong match.
+    """
+    if not a or not b:
+        return 0.0
+    score = fuzz.token_sort_ratio(a, b)
+    ta, tb = a.split(), b.split()
+    if len(ta) >= 2 and len(tb) >= 2 and ta[-1] == tb[-1]:
+        fa, fb = ta[0], tb[0]
+        if fa.startswith(fb) or fb.startswith(fa) or (len(fa) >= 3 and len(fb) >= 3 and fa[:3] == fb[:3]):
+            score = max(score, 90.0)
+    return float(score)
+
+
+def dob_near(a, b):
+    """True if two ISO birth dates plausibly describe the same person despite a data-entry slip."""
+    if pd.isna(a) or pd.isna(b):
+        return False
+    da, db = pd.Timestamp(a), pd.Timestamp(b)
+    if abs((da - db).days) <= 31:
+        return True
+    if da.month == db.month and da.day == db.day and abs(da.year - db.year) == 1:
+        return True
+    if da.year == db.year and da.month == db.day and da.day == db.month:
+        return True
+    return False
+
+
 # Madden's roster export abbreviates the two New York teams ("NY Giants"/"NY Jets") while nflverse's
-# team_name crosswalk uses the full name ("New York Giants"/"New York Jets"). Matching is blocked on exact
-# team name, so without this fix those two teams' 132 players never match to any real stats/contracts at
-# all (0%), not just at a lower rate -- a silent full-roster gap rather than ordinary match-rate noise.
+# team_name crosswalk uses the full name ("New York Giants"/"New York Jets"). Without this fix those two
+# teams' 132 players never match on team (0%) -- a silent full-roster gap rather than ordinary noise.
 MADDEN_TEAM_NAME_FIX = {
     "NY Giants": "New York Giants",
     "NY Jets": "New York Jets",
@@ -126,64 +170,120 @@ def load_teams():
     return pd.read_csv(os.path.join(RAW_DIR, "nfl_teams.csv"))
 
 
-def load_nflverse_real(teams):
-    abbr_to_name = dict(zip(teams["team_abbr"], teams["team_name"]))
-    nick_to_name = dict(zip(teams["team_nick"], teams["team_name"]))
-
-    stats = pd.read_csv(os.path.join(RAW_DIR, "nfl_player_stats_2025.csv"), low_memory=False)
-    stats["team_name"] = stats["recent_team"].map(abbr_to_name)
-    stats["position_group"] = stats["position"].map(NFLVERSE_POSITION_GROUP).fillna("Other")
-    stats = stats.rename(columns={"player_id": "gsis_id"})
-
+def load_nfl_players():
+    """nflverse player universe, restricted to players whose careers overlap the season."""
     players = pd.read_csv(os.path.join(RAW_DIR, "nfl_players.csv"), low_memory=False)
-    bio_cols = ["gsis_id", "birth_date", "college_name", "height", "weight", "draft_year", "draft_round", "draft_pick"]
-    players = players[bio_cols].rename(
-        columns={"height": "height_in_bio", "weight": "weight_bio", "college_name": "college_bio"}
+    players = players[players["gsis_id"].notna()].copy()
+    in_window = (players["last_season"].fillna(0) >= SEASON - 1) & (
+        players["rookie_season"].fillna(SEASON) <= SEASON
     )
+    players = players[in_window].copy()
+    players["name_norm"] = players["display_name"].map(normalize_name)
+    return players.reset_index(drop=True)
 
-    real = stats.merge(players, on="gsis_id", how="left")
 
+def load_stats(teams):
+    abbr_to_name = dict(zip(teams["team_abbr"], teams["team_name"]))
+    stats = pd.read_csv(os.path.join(RAW_DIR, f"nfl_player_stats_{SEASON}.csv"), low_memory=False)
+    stats = stats.rename(columns={"player_id": "gsis_id"})
+    stats["team_name"] = stats["recent_team"].map(abbr_to_name)
+    return stats
+
+
+def select_season_contracts(contracts, season=SEASON):
+    """One row per gsis_id: the contract in force during `season`.
+
+    In force = signed in or before `season`, with a span (year_signed .. year_signed + years - 1)
+    covering it. Among several (released players' old deals stay on file), the most recently
+    signed wins; ties (e.g. a practice-squad deal then an active-roster deal in the same year)
+    go to the higher APY.
+    """
+    c = contracts[contracts["gsis_id"].notna()].copy()
+    end_year = c["year_signed"] + c["years"].fillna(1) - 1
+    c = c[(c["year_signed"] <= season) & (end_year >= season)]
+    c = c.sort_values(["gsis_id", "year_signed", "apy"], ascending=[True, False, False])
+    return c.drop_duplicates("gsis_id", keep="first")
+
+
+def load_contracts():
     contracts = pd.read_csv(os.path.join(RAW_DIR, "nfl_contracts.csv"), low_memory=False)
-    contracts = contracts[contracts["is_active"] == True].copy()  # noqa: E712
-    contracts["team_name"] = contracts["team"].map(nick_to_name)
-    contracts = contracts.sort_values("apy", ascending=False).drop_duplicates("gsis_id")
-    contract_cols = ["gsis_id", "year_signed", "years", "value", "apy", "guaranteed", "apy_cap_pct"]
-    contracts = contracts[contract_cols].rename(
+    contracts = select_season_contracts(contracts)
+    cols = ["gsis_id", "year_signed", "years", "value", "apy", "guaranteed", "apy_cap_pct"]
+    return contracts[cols].rename(
         columns={"value": "contract_value", "years": "contract_years", "guaranteed": "contract_guaranteed"}
     )
 
-    real = real.merge(contracts, on="gsis_id", how="left")
-    real["name_norm"] = real["player_display_name"].map(normalize_name)
-    return real
 
+def _candidates(madden, players, stats):
+    """All plausible (madden id, gsis_id, tier, score) candidate pairs."""
+    rows = []
 
-def fuzzy_match(left, right, left_block_cols, right_block_cols, right_name_col="name_norm"):
-    """For each row in `left`, find the best-matching row index in `right`,
-    restricted to candidates sharing the same value(s) of the blocking columns
-    (`left_block_cols` on `left`, `right_block_cols` on `right`).
-    Returns a Series of matched right-index (or NaN) aligned to left.index.
-    """
-    right_groups = {key: sub for key, sub in right.groupby(right_block_cols)}
+    # tiers 1-3: anchored on birth date (exact or near) -- compare names within DOB neighbourhoods
+    players_by_name = players.groupby("name_norm")
+    players_by_dob = players.groupby("birth_date")
+    for m in madden.itertuples(index=False):
+        if m.name_norm in players_by_name.groups:
+            for p in players_by_name.get_group(m.name_norm).itertuples(index=False):
+                if p.birth_date == m.birthday:
+                    rows.append((m.id, p.gsis_id, "name_dob", 100.0))
+                elif dob_near(p.birth_date, m.birthday):
+                    rows.append((m.id, p.gsis_id, "name_dob_near", 100.0))
+        if m.birthday in players_by_dob.groups:
+            for p in players_by_dob.get_group(m.birthday).itertuples(index=False):
+                score = name_similarity(m.name_norm, p.name_norm)
+                if NAME_MATCH_THRESHOLD <= score < 100:
+                    rows.append((m.id, p.gsis_id, "fuzzy_dob", score))
 
-    matched_idx = pd.Series(index=left.index, dtype="float64")
-    scores = pd.Series(index=left.index, dtype="float64")
-
-    for key, sub_left in left.groupby(left_block_cols):
-        candidates = right_groups.get(key)
-        if candidates is None or candidates.empty:
+    # tier 4: same 2025 team (from stats, i.e. who actually played there) + position family
+    s = stats.merge(players[["gsis_id", "name_norm"]], on="gsis_id", how="inner")
+    s["family"] = s["position"].map(NFLVERSE_POSITION_FAMILY)
+    stats_by_team = s.groupby("team_name")
+    for m in madden.itertuples(index=False):
+        if m.team not in stats_by_team.groups:
             continue
-        choices = candidates[right_name_col].tolist()
-        choice_idx = candidates.index.tolist()
-
-        for i, name in sub_left["name_norm"].items():
-            if not name:
+        fam = POSITION_FAMILY.get(m.position_group)
+        for p in stats_by_team.get_group(m.team).itertuples(index=False):
+            if p.family != fam:
                 continue
-            best = process.extractOne(name, choices, scorer=fuzz.token_sort_ratio)
-            if best and best[1] >= NAME_MATCH_THRESHOLD:
-                matched_idx.loc[i] = choice_idx[best[2]]
-                scores.loc[i] = best[1]
+            score = name_similarity(m.name_norm, p.name_norm)
+            if score >= NAME_MATCH_THRESHOLD:
+                rows.append((m.id, p.gsis_id, "fuzzy_team", score))
 
-    return matched_idx, scores
+    return pd.DataFrame(rows, columns=["id", "gsis_id", "match_tier", "real_match_score"])
+
+
+def resolve_matches(madden, players, stats):
+    """Greedy one-to-one assignment: best tier first, then highest name score.
+
+    A pair is only accepted if neither the Madden player nor the nflverse player
+    has already been claimed, so two Madden rows can never share one gsis_id.
+    """
+    cand = _candidates(madden, players, stats)
+    cand["tier_rank"] = cand["match_tier"].map({t: i for i, t in enumerate(MATCH_TIERS)})
+    cand = cand.sort_values(["tier_rank", "real_match_score"], ascending=[True, False])
+
+    used_m, used_p, keep = set(), set(), []
+    for row in cand.itertuples(index=False):
+        if row.id in used_m or row.gsis_id in used_p:
+            continue
+        used_m.add(row.id)
+        used_p.add(row.gsis_id)
+        keep.append(row)
+    out = pd.DataFrame(keep, columns=cand.columns).drop(columns="tier_rank")
+    return out
+
+
+def build_real_table(players, stats, contracts):
+    """One row per gsis_id: bio/draft info for every player, plus 2025 stats and contract when present."""
+    bio = players[
+        ["gsis_id", "display_name", "birth_date", "college_name", "height", "weight",
+         "draft_year", "draft_round", "draft_pick", "rookie_season"]
+    ].rename(columns={"height": "height_in_bio", "weight": "weight_bio", "college_name": "college_bio",
+                      "display_name": "player_display_name"})
+    stat_cols = [c for c in stats.columns if c not in ("team_name", "player_display_name")]
+    real = bio.merge(stats[stat_cols], on="gsis_id", how="left")
+    real = real.merge(contracts, on="gsis_id", how="left")
+    return real
 
 
 def main():
@@ -191,39 +291,46 @@ def main():
 
     madden = load_madden()
     teams = load_teams()
-    real = load_nflverse_real(teams)
+    players = load_nfl_players()
+    stats = load_stats(teams)
+    contracts = load_contracts()
 
     madden.to_csv(os.path.join(PROC_DIR, "madden_clean.csv"), index=False)
 
-    match_idx, match_score = fuzzy_match(
-        madden, real, ["team", "position_group"], ["team_name", "position_group"]
-    )
+    matches = resolve_matches(madden, players, stats)
+    assert matches["id"].is_unique and matches["gsis_id"].is_unique, "match is not one-to-one"
 
-    merged = madden.copy()
-    merged["real_match_idx"] = match_idx
-    merged["real_match_score"] = match_score
+    real = build_real_table(players, stats, contracts)
+    real = real.rename(columns={c: f"real_{c}" for c in real.columns if c != "gsis_id"})
 
-    real_cols = [c for c in real.columns if c not in ("team_name", "position_group", "name_norm")]
-    real_lookup = real[real_cols].copy()
-    real_lookup.columns = [f"real_{c}" if c != "gsis_id" else c for c in real_lookup.columns]
-    merged = merged.join(real_lookup, on="real_match_idx")
-    merged = merged.drop(columns=["real_match_idx"])
-
+    merged = madden.merge(matches, on="id", how="left").merge(real, on="gsis_id", how="left")
+    assert len(merged) == len(madden), "join changed the Madden row count"
+    merged["has_real_match"] = merged["gsis_id"].notna()
     merged.to_csv(os.path.join(PROC_DIR, "players_merged.csv"), index=False)
 
-    stats = {
-        "madden_players": int(len(madden)),
-        "nflverse_real_players": int(len(real)),
-        "nflverse_players_with_games_played": int((real["games"] > 0).sum()) if "games" in real.columns else None,
-        "nflverse_players_with_contract": int(real["apy"].notna().sum()),
-        "matched_to_real": int(merged["real_match_score"].notna().sum()),
-        "matched_with_stats": int(merged["real_games"].notna().sum()) if "real_games" in merged.columns else None,
-        "matched_with_contract": int(merged["real_apy"].notna().sum()) if "real_apy" in merged.columns else None,
+    audit = merged[["id", "name", "team", "position", "birthday", "gsis_id", "match_tier",
+                    "real_match_score", "real_player_display_name", "real_birth_date", "real_recent_team"]]
+    audit.to_csv(os.path.join(PROC_DIR, "match_audit.csv"), index=False)
+
+    n = len(madden)
+    diag = {
+        "season": SEASON,
+        "madden_players": int(n),
+        "nflverse_players_in_window": int(len(players)),
+        "nflverse_players_with_2025_stats": int(len(stats)),
+        "nflverse_players_with_2025_contract": int(len(contracts)),
+        "matched_to_real": int(merged["has_real_match"].sum()),
+        "matched_by_tier": {t: int((merged["match_tier"] == t).sum()) for t in MATCH_TIERS},
+        "matched_with_stats": int(merged["real_games"].notna().sum()),
+        "matched_with_contract": int(merged["real_apy"].notna().sum()),
+        "match_rate_pct": round(100 * merged["has_real_match"].mean(), 2),
+        "stats_rate_pct": round(100 * merged["real_games"].notna().mean(), 2),
+        "contract_rate_pct": round(100 * merged["real_apy"].notna().mean(), 2),
+        "min_team_match_rate_pct": round(100 * merged.groupby("team")["has_real_match"].mean().min(), 2),
     }
-    stats["match_rate_pct"] = round(100 * stats["matched_to_real"] / stats["madden_players"], 2)
     with open(os.path.join(PROC_DIR, "match_stats.json"), "w") as f:
-        json.dump(stats, f, indent=2)
-    print(json.dumps(stats, indent=2))
+        json.dump(diag, f, indent=2)
+    print(json.dumps(diag, indent=2))
 
 
 if __name__ == "__main__":
