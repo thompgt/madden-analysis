@@ -19,7 +19,6 @@ import duckdb
 
 from madden.config import get_settings
 
-
 MAX_ENTRIES = 512
 
 _lock = threading.Lock()
