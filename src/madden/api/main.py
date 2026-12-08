@@ -227,7 +227,7 @@ def similar(madden_id: str, db: DB, k: Annotated[int, Query(ge=1, le=25)] = 5) -
         "SELECT snapshot_id, position_group FROM marts.features WHERE madden_id = ?", [madden_id]
     ).fetchone()
     if target is None:
-        raise HTTPException(404, f"no modelled player {madden_id!r} (OL/ST aren't modelled)")
+        raise HTTPException(404, f"no modelled player {madden_id!r} (special teams aren't modelled)")
     pool = db.execute(
         "SELECT * FROM marts.features WHERE snapshot_id = ? AND position_group = ?", list(target)
     ).df()

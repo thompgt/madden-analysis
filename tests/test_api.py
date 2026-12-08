@@ -15,7 +15,7 @@ def test_health(client: TestClient) -> None:
 
 def test_search_defaults_to_latest_scored_snapshot_and_sorts_by_rating(client: TestClient) -> None:
     names = [p["name"] for p in client.get("/players").json()]
-    assert names[0] in {"Josh Allen", "Lane Johnson"} and len(names) == 4
+    assert names[0] in {"Josh Allen", "Jake Elliott"} and len(names) == 4
     assert [p["name"] for p in client.get("/players", params={"q": "maye"}).json()] == ["Drake Maye"]
     assert client.get("/players", params={"snapshot": "m99"}).status_code == 404
 

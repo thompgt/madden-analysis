@@ -41,7 +41,7 @@ def _players() -> pd.DataFrame:
         ("m26_wk15:1", "Josh Allen", "BUF", "Quarterback", "QB", 99.0, "g1", 29.0),
         ("m26_wk15:2", "Drake Maye", "NE", "Quarterback", "QB", 89.0, "g2", 23.0),
         ("m26_wk15:3", "Vita Vea", "TB", "Defensive Tackle", "DL", 94.0, "g3", 30.0),
-        ("m26_wk15:4", "Lane Johnson", "PHI", "Right Tackle", "OL", 99.0, "g4", 35.0),
+        ("m26_wk15:4", "Jake Elliott", "PHI", "Kicker", "ST", 88.0, "g4", 31.0),
     ]
     df = pd.DataFrame(rows, columns=["madden_id", "name", "team_abbr", "position", "position_group", "rating",
                                      "gsis_id", "age"])  # fmt: skip
@@ -71,7 +71,7 @@ def _predictions() -> pd.DataFrame:
 
 def _features() -> pd.DataFrame:
     df = _players()[["madden_id", "snapshot_id", "name", "team_abbr", "position", "position_group"]].copy()
-    df = df[df["position_group"] != "OL"]
+    df = df[df["position_group"] != "ST"]
     df["mad_rating_raw"] = [99.0, 89.0, 94.0]
     df["mad_rating_z"], df["mad_speed_z"] = [1.5, 0.8, 1.2], [0.2, 0.3, -1.0]
     return df

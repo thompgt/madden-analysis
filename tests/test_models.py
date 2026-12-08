@@ -27,7 +27,7 @@ def _frame(n: int = 400, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     df = pd.DataFrame(
         {
-            "family": rng.choice(["QB", "REC"], n),
+            "family": rng.choice(["QB", "WR"], n),
             "mad_rating_z": rng.normal(size=n),
             "prod_blend_z": rng.normal(size=n),
         }

@@ -88,6 +88,14 @@ def test_pass_rush_composite_takes_best_move() -> None:
                 "hit_power",
                 "injury",
                 "toughness",
+                "pass_block",
+                "pass_block_power",
+                "pass_block_finesse",
+                "run_block",
+                "run_block_power",
+                "run_block_finesse",
+                "impact_blocking",
+                "lead_block",
                 "stamina",
             ]
         }

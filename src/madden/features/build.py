@@ -29,6 +29,7 @@ import pandas as pd
 
 from madden import warehouse
 from madden.config import REGULAR_SEASON_WEEKS, SNAPSHOTS, MaddenSnapshot, SnapshotKind
+from madden.features.blocking import blocking_credit
 from madden.features.impact import FAMILY, Window, impact
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,9 @@ COMPOSITES: dict[str, tuple[str, ...] | tuple[str, tuple[str, ...]]] = {
     "ball_skills": ("catching", "jumping", "play_recognition"),
     "tackling": ("tackle", "hit_power", "pursuit"),
     "durability": ("injury", "toughness", "stamina"),
+    "pass_blocking": ("pass_block", "pass_block_power", "pass_block_finesse"),
+    "run_blocking": ("run_block", "run_block_power", "run_block_finesse", "impact_blocking", "lead_block"),
+    "pocket_presence": ("throw_under_pressure", "break_sack", "awareness"),
 }
 MODELLED_GROUPS = tuple(FAMILY)  # ST has no public individual-value metric
 
@@ -200,6 +204,167 @@ def _usage(con: duckdb.DuckDBPyConnection, season: int, week_to: int, prefix: st
     ).df()
 
 
+def _position_stats(con: duckdb.DuckDBPyConnection, season: int, week_to: int, prefix: str) -> pd.DataFrame:
+    """Position-specific production rates from play-by-play, PFR and blocking credit.
+
+    * QB: accuracy (CPOE, bad throws via ``_usage``), TD/INT rates, red-zone efficiency,
+      and pocket play: sacks per pressure, EPA under pressure, scramble rate under
+      pressure, time to throw. Sacks per pressure separates the QB's part of a sack from
+      the line's part (the line largely drives how often he's pressured at all).
+    * WR/TE: targets per play on the field, catch rate, yards/target, aDOT, YAC, TD and
+      first-down rates, red-zone targets, drops and broken tackles.
+    * Defense: sack, QB hit, TFL and solo-tackle rates per snap.
+    * Blocking (all offensive players): pass-protection and run-blocking credit per play.
+    """
+    if week_to < 1:
+        return pd.DataFrame(columns=["gsis_id"])
+    p = f"{prefix}_"
+    df = con.execute(
+        f"""
+        WITH d AS (
+            SELECT *, pressure AND pressure_charted AS cp
+            FROM staging.play WHERE season = $1 AND week <= $2 AND dropback
+        ),
+        qb AS (
+            SELECT COALESCE(passer_id, CASE WHEN scramble THEN rusher_id END) AS gsis_id,
+                   AVG(cpoe)                                                     AS {p}cpoe,
+                   SUM(touchdown::INT) FILTER (WHERE pass_attempt)
+                     / NULLIF(COUNT(*) FILTER (WHERE pass_attempt), 0)           AS {p}td_rate,
+                   SUM(interception::INT) / NULLIF(COUNT(*) FILTER (WHERE pass_attempt), 0) AS {p}int_rate,
+                   AVG(epa) FILTER (WHERE red_zone)                              AS {p}rz_epa,
+                   SUM(touchdown::INT) FILTER (WHERE red_zone)
+                     / NULLIF(COUNT(*) FILTER (WHERE red_zone), 0)               AS {p}rz_td_rate,
+                   SUM(sack::INT) FILTER (WHERE pressure_charted)
+                     / NULLIF(COUNT(*) FILTER (WHERE cp), 0) AS {p}sack_per_pressure,
+                   AVG(epa) FILTER (WHERE cp)         AS {p}epa_under_pressure,
+                   AVG(scramble::INT) FILTER (WHERE cp) AS {p}scramble_under_pressure,
+                   AVG(time_to_throw)                                            AS {p}time_to_throw,
+                   AVG(air_yards) FILTER (WHERE pass_attempt)                    AS {p}qb_adot
+            FROM d
+            GROUP BY 1 HAVING gsis_id IS NOT NULL
+        ),
+        field AS (
+            SELECT o.gsis_id, COUNT(*) FILTER (WHERE pl.dropback) AS dropbacks_on_field,
+                   COUNT(*) FILTER (WHERE pl.dropback AND pl.red_zone) AS rz_dropbacks_on_field
+            FROM staging.play_offense o JOIN staging.play pl USING (game_id, play_id)
+            WHERE o.season = $1 AND o.week <= $2 GROUP BY 1
+        ),
+        rec AS (
+            SELECT receiver_id AS gsis_id, COUNT(*) AS targets,
+                   AVG(complete::INT)                                   AS {p}catch_rate,
+                   AVG(epa)                                             AS {p}epa_per_target,
+                   AVG(air_yards)                                       AS {p}adot,
+                   AVG(yards_after_catch) FILTER (WHERE complete)       AS {p}yac_per_rec,
+                   AVG(touchdown::INT)                                  AS {p}td_per_target,
+                   AVG(first_down::INT)                                 AS {p}first_down_per_target,
+                   COUNT(*) FILTER (WHERE red_zone)                     AS rz_targets
+            FROM staging.play
+            WHERE season = $1 AND week <= $2 AND dropback AND receiver_id IS NOT NULL
+            GROUP BY 1
+        ),
+        yds AS (
+            SELECT gsis_id, SUM(receiving_yards) / NULLIF(SUM(targets), 0) AS {p}yards_per_target,
+                   SUM(receptions) AS receptions, SUM(targets) AS box_targets
+            FROM staging.player_week WHERE season = $1 AND week <= $2 GROUP BY 1
+        ),
+        pfr AS (
+            SELECT gsis_id, SUM(receiving_drop) AS drops, SUM(receiving_broken_tackles) AS broken_tackles
+            FROM staging.pfr_rec_week WHERE season = $1 AND week <= $2 GROUP BY 1
+        ),
+        def AS (
+            SELECT s.gsis_id,
+                   SUM(w.def_sacks) / NULLIF(SUM(s.defense_snaps), 0)            AS {p}sack_rate_def,
+                   SUM(w.def_qb_hits) / NULLIF(SUM(s.defense_snaps), 0)          AS {p}qb_hit_rate,
+                   SUM(w.def_tackles_for_loss) / NULLIF(SUM(s.defense_snaps), 0) AS {p}tfl_rate,
+                   SUM(w.def_tackles_solo) / NULLIF(SUM(s.defense_snaps), 0)     AS {p}tackle_rate
+            FROM staging.snaps s
+            JOIN staging.player_week w USING (gsis_id, season, week)
+            WHERE s.season = $1 AND s.week <= $2 AND s.defense_snaps > 0
+            GROUP BY 1
+        )
+        SELECT gsis_id, qb.* EXCLUDE (gsis_id),
+               rec.targets / NULLIF(field.dropbacks_on_field, 0)         AS {p}targets_per_dropback,
+               rec.rz_targets / NULLIF(field.rz_dropbacks_on_field, 0)   AS {p}rz_target_rate,
+               rec.* EXCLUDE (gsis_id, targets, rz_targets),
+               yds.{p}yards_per_target,
+               pfr.drops / NULLIF(yds.box_targets, 0)                    AS {p}drop_rate,
+               pfr.broken_tackles / NULLIF(yds.receptions, 0)            AS {p}broken_tackles_per_rec,
+               def.* EXCLUDE (gsis_id)
+        FROM field
+        FULL JOIN qb USING (gsis_id) FULL JOIN rec USING (gsis_id) FULL JOIN yds USING (gsis_id)
+        FULL JOIN pfr USING (gsis_id) FULL JOIN def USING (gsis_id)
+        """,
+        [season, week_to],
+    ).df()
+    blk = blocking_credit(con, season, 1, week_to)
+    if not blk.empty:
+        agg = blk.groupby(["gsis_id", "kind"])[["num", "den"]].sum()
+        rate = (agg["num"] / agg["den"]).unstack("kind")
+        plays = agg["den"].unstack("kind")
+        b = pd.DataFrame(index=rate.index)
+        b[f"{p}passpro_credit"] = rate.get("pass")
+        b[f"{p}runblock_credit"] = rate.get("run")
+        b[f"{p}block_plays"] = plays.sum(axis=1)
+        df = df.merge(b.reset_index(), on="gsis_id", how="outer")
+    return df
+
+
+def _team_production_context(feats: pd.DataFrame, snap_df: pd.DataFrame) -> pd.DataFrame:
+    """Teammate quality that needs other rows' features: QB weapons, line and linemates.
+
+    * ``ctx_weapons_rating`` / ``ctx_weapons_prod``: the team's top-3 WR/TE plus top RB by
+      Madden rating, and the mean production of its top-3 pass catchers (for QBs: weapons).
+    * ``ctx_ol_passpro`` / ``ctx_ol_runblock``: the line's play-weighted blocking credit in
+      the feature windows (for QBs and RBs: who they play behind).
+    * ``ctx_linemates_rating`` / ``ctx_linemates_passpro``: the rest of the starting five,
+      excluding the player himself (for linemen: how much help he has).
+    """
+    r = snap_df[["madden_id", "team_abbr", "position_group", "rating"]].astype({"rating": float})
+    catchers = r[r["position_group"].isin(["WR", "TE"])].sort_values("rating", ascending=False)
+    top_rb = r[r["position_group"] == "RB"].groupby("team_abbr")["rating"].max()
+    top_catchers = catchers.groupby("team_abbr").head(3).groupby("team_abbr")["rating"].sum()
+    weapons_rating = top_catchers.add(top_rb, fill_value=0) / 4
+    prod = feats[feats["family"].isin(["WR", "TE"])].sort_values("prod_blend_z", ascending=False)
+    weapons_prod = prod.groupby("team_abbr").head(3).groupby("team_abbr")["prod_blend_z"].mean()
+
+    ol = feats[feats["family"] == "OL"].copy()
+    for kind in ("passpro", "runblock"):  # most recent evidence: season to date, else last season
+        ytd = ol.get(f"use_ytd_{kind}_credit", pd.Series(np.nan, index=ol.index))
+        ol[f"_{kind}"] = ytd.fillna(ol.get(f"use_prior_{kind}_credit", pd.Series(np.nan, index=ol.index)))
+    ol = ol.sort_values("mad_rating_raw", ascending=False)
+    starters = ol.groupby("team_abbr").head(5)
+    team_pp = starters.groupby("team_abbr")["_passpro"].mean()
+    team_rb = starters.groupby("team_abbr")["_runblock"].mean()
+
+    out = pd.DataFrame(index=feats.index)
+    team = feats["team_abbr"]
+    out["ctx_weapons_rating"] = team.map(weapons_rating)
+    out["ctx_weapons_prod"] = team.map(weapons_prod)
+    out["ctx_ol_passpro"] = team.map(team_pp)
+    out["ctx_ol_runblock"] = team.map(team_rb)
+    # linemates: the starting five minus the player (top five minus self, or all five if he isn't one)
+    sums = starters.groupby("team_abbr").agg(
+        r_sum=("mad_rating_raw", "sum"),
+        pp_sum=("_passpro", "sum"),
+        pp_n=("_passpro", "count"),
+        n=("madden_id", "size"),
+    )
+    is_starter = feats["madden_id"].isin(starters["madden_id"])
+    s = sums.reindex(team).set_axis(feats.index)
+    own_r = feats["mad_rating_raw"].where(is_starter, 0)
+    own_pp = ol.set_index("madden_id")["_passpro"].reindex(feats["madden_id"]).set_axis(feats.index)
+    own_pp = own_pp.where(is_starter & own_pp.notna(), 0)
+    n_mates = s["n"] - is_starter.astype(int)
+    pp_mates = s["pp_n"] - (is_starter & (own_pp != 0)).astype(int)
+    out["ctx_linemates_rating"] = ((s["r_sum"] - own_r) / n_mates.replace(0, np.nan)).where(
+        feats["family"] == "OL"
+    )
+    out["ctx_linemates_passpro"] = ((s["pp_sum"] - own_pp) / pp_mates.replace(0, np.nan)).where(
+        feats["family"] == "OL"
+    )
+    return out
+
+
 def _team_context(
     con: duckdb.DuckDBPyConnection, snap_df: pd.DataFrame, snap: MaddenSnapshot
 ) -> pd.DataFrame:
@@ -289,6 +454,12 @@ def snapshot_features(con: duckdb.DuckDBPyConnection, snap: MaddenSnapshot) -> p
     feats = feats.merge(_production(con, to_date, pop, "prod_ytd"), on=["gsis_id", "family"], how="left")
     feats = feats.merge(_usage(con, prior.season, prior.week_to, "use_prior"), on="gsis_id", how="left")
     feats = feats.merge(_usage(con, snap.season, snap.cutoff_week, "use_ytd"), on="gsis_id", how="left")
+    feats = feats.merge(
+        _position_stats(con, prior.season, prior.week_to, "use_prior"), on="gsis_id", how="left"
+    )
+    feats = feats.merge(
+        _position_stats(con, snap.season, snap.cutoff_week, "use_ytd"), on="gsis_id", how="left"
+    )
 
     # precision-weighted blend of prior-season and to-date evidence: the best production prior.
     # Last season's evidence is discounted by half (role, scheme, and health change year to year).
@@ -297,6 +468,7 @@ def snapshot_features(con: duckdb.DuckDBPyConnection, snap: MaddenSnapshot) -> p
     num = rel_prior * feats["prod_prior_z"].fillna(0) + rel_ytd * feats["prod_ytd_z"].astype(float).fillna(0)
     feats["prod_blend_z"] = num / (rel_prior + rel_ytd).replace(0, np.nan)
     feats["prod_blend_rel"] = (rel_prior + rel_ytd).clip(upper=1)
+    feats = pd.concat([feats, _team_production_context(feats, snap_df)], axis=1)
 
     tgt = impact(con, target, pop)[["gsis_id", "family", "z_raw", "z", "den", "reliability", "rate", "games"]]
     tgt = tgt.rename(

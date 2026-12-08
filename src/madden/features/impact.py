@@ -7,13 +7,17 @@ sample size*:
            belong to the QB's line of scrimmage reality: holding the ball is a QB skill.
 * **RB**   EPA per opportunity (carries + targets). Rushing EPA is famously line-driven,
            so this family is expected to be the least predictable.
-* **WR**   (receiving EPA + run-blocking credit) per offensive play on the field. Receiving
-           EPA per play on the field is a public-data analog of yards per route run: it
-           rewards earning targets as well as doing something with them.
-* **TE**   the same, plus pass-protection credit: tight ends are valued as blockers too.
-* **OL**   pass-protection + run-blocking credit per play on the field, from the ridge
+* **WR**   receiving EPA per offensive play on the field: a public-data analog of yards per
+           route run that rewards earning targets as well as doing something with them.
+           Run-blocking credit is a *feature*, not part of the target: for receivers it adds
+           noise (the season-level stabilisation point rises ~30%).
+* **TE**   (receiving EPA + run-blocking + pass-protection credit) per play on the field.
+           For tight ends blocking is real, stable signal: including it cuts the
+           stabilisation point from ~1,200 plays to ~250.
+* **OL**   pass-protection credit per charted dropback on the field, from the ridge
            on-field plus-minus in :mod:`madden.features.blocking`, which separates a lineman
-           from his linemates, his QB and the defense he faced.
+           from his linemates, his QB and the defense he faced. Run-blocking credit is too
+           noisy as a target (stabilisation can exceed 4,000 runs) and is used as a feature.
 * **Defense** an EPA-weighted event value per 60 defensive snaps. Box scores have no
            defensive EPA, so each event gets an approximate expected-points value from
            public play-value research (sack ~1.8, interception ~4, pressure ~0.35, ...)
@@ -54,9 +58,9 @@ FAMILIES = ("QB", "RB", "WR", "TE", "OL", "FRONT", "LB", "DB")
 UNITS = {
     "QB": "EPA per dropback",
     "RB": "EPA per opportunity",
-    "WR": "receiving EPA + run-block credit per play on field",
+    "WR": "receiving EPA per play on field",
     "TE": "receiving EPA + blocking credit per play on field",
-    "OL": "blocking credit (pressure/sack EP saved + run EPA) per play on field",
+    "OL": "pass-protection credit (pressure/sack EP saved) per dropback on field",
     "FRONT": "EPA-weighted defensive value per 60 snaps",
     "LB": "EPA-weighted defensive value per 60 snaps",
     "DB": "EPA-weighted defensive value per 60 snaps",
@@ -143,14 +147,14 @@ def _weekly_receivers_blockers(con: duckdb.DuckDBPyConnection, w: Window) -> lis
     ).df()
     blk = blocking_credit(con, w.season, w.week_from, w.week_to)
     credit = blk.pivot_table(index=["gsis_id", "week"], columns="kind", values=["num", "den"], aggfunc="sum")
-    credit.columns = [f"{kind}_{v}" for v, kind in credit.columns]
+    credit.columns = [f"{c[1]}_{c[0]}" for c in credit.columns.to_flat_index()]
     credit = credit.reindex(columns=["pass_num", "pass_den", "run_num", "run_den"]).fillna(0).reset_index()
     df = on_field.merge(credit, on=["gsis_id", "week"], how="outer").fillna(0)
     key = df[["gsis_id", "week"]]
     return [
-        key.assign(family="WR", num=df["rec_epa"] + df["run_num"], den=df["plays"]),
+        key.assign(family="WR", num=df["rec_epa"], den=df["plays"]),
         key.assign(family="TE", num=df["rec_epa"] + df["run_num"] + df["pass_num"], den=df["plays"]),
-        key.assign(family="OL", num=df["pass_num"] + df["run_num"], den=df["pass_den"] + df["run_den"]),
+        key.assign(family="OL", num=df["pass_num"], den=df["pass_den"]),
     ]
 
 

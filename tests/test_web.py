@@ -63,7 +63,7 @@ def test_player_card_shows_forecast_outcome_contract_and_attributes(client: Test
 
 def test_unmodelled_player_card(client: TestClient) -> None:
     t = client.get("/ui/player/card?id=m26_wk15:4").text
-    assert "OL players aren't modelled" in t and "similar" not in t
+    assert "ST players aren't modelled" in t and "similar" not in t
 
 
 def test_player_page_deep_link_renders_search_and_card(client: TestClient) -> None:
