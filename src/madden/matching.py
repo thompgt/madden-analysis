@@ -19,6 +19,8 @@ and many interior linemen ``DE``, so position-blocked matching silently drops
 
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import date
 from enum import StrEnum
 
 import pandas as pd
@@ -37,16 +39,50 @@ class MatchTier(StrEnum):
 TIER_ORDER = list(MatchTier)
 
 MADDEN_FAMILY = {
-    "QB": "QB", "RB": "SKILL", "WR": "SKILL", "TE": "SKILL", "OL": "OL",
-    "EDGE": "FRONT", "DL": "FRONT", "LB": "FRONT", "DB": "DB", "ST": "ST",
+    "QB": "QB",
+    "RB": "SKILL",
+    "WR": "SKILL",
+    "TE": "SKILL",
+    "OL": "OL",
+    "EDGE": "FRONT",
+    "DL": "FRONT",
+    "LB": "FRONT",
+    "DB": "DB",
+    "ST": "ST",
 }
 NFLVERSE_FAMILY = {
-    "QB": "QB", "RB": "SKILL", "FB": "SKILL", "WR": "SKILL", "TE": "SKILL",
-    "OT": "OL", "OL": "OL", "G": "OL", "LG": "OL", "RG": "OL", "LT": "OL", "RT": "OL", "C": "OL",
-    "DE": "FRONT", "ED": "FRONT", "OLB": "FRONT", "DT": "FRONT", "NT": "FRONT", "IDL": "FRONT",
-    "DL": "FRONT", "LB": "FRONT", "ILB": "FRONT", "MLB": "FRONT",
-    "CB": "DB", "DB": "DB", "S": "DB", "SAF": "DB", "FS": "DB", "SS": "DB",
-    "K": "ST", "P": "ST", "LS": "ST",
+    "QB": "QB",
+    "RB": "SKILL",
+    "FB": "SKILL",
+    "WR": "SKILL",
+    "TE": "SKILL",
+    "OT": "OL",
+    "OL": "OL",
+    "G": "OL",
+    "LG": "OL",
+    "RG": "OL",
+    "LT": "OL",
+    "RT": "OL",
+    "C": "OL",
+    "DE": "FRONT",
+    "ED": "FRONT",
+    "OLB": "FRONT",
+    "DT": "FRONT",
+    "NT": "FRONT",
+    "IDL": "FRONT",
+    "DL": "FRONT",
+    "LB": "FRONT",
+    "ILB": "FRONT",
+    "MLB": "FRONT",
+    "CB": "DB",
+    "DB": "DB",
+    "S": "DB",
+    "SAF": "DB",
+    "FS": "DB",
+    "SS": "DB",
+    "K": "ST",
+    "P": "ST",
+    "LS": "ST",
 }
 
 MATCH_COLUMNS = ["madden_id", "gsis_id", "match_tier", "match_score"]
@@ -63,30 +99,51 @@ def candidate_pairs(madden: pd.DataFrame, players: pd.DataFrame, team_rosters: p
     threshold = get_settings().name_match_threshold
     rows: list[tuple[str, str, str, float]] = []
 
-    by_name = {k: g for k, g in players.groupby("name_norm")}
-    by_dob = {k: g for k, g in players.groupby("birth_date")}
-    for m in madden.itertuples(index=False):
-        for p in by_name.get(m.name_norm, players.iloc[:0]).itertuples(index=False):
-            if p.birth_date == m.birthday:
-                rows.append((m.madden_id, p.gsis_id, MatchTier.NAME_DOB, 100.0))
-            elif dob_near(p.birth_date, m.birthday):
-                rows.append((m.madden_id, p.gsis_id, MatchTier.NAME_DOB_NEAR, 100.0))
-        for p in by_dob.get(m.birthday, players.iloc[:0]).itertuples(index=False):
-            score = name_similarity(m.name_norm, p.name_norm)
+    # plain-Python lookup tables: (gsis_id, name_norm, birth_date) per name and per birth date
+    people: list[tuple[str, str, date]] = list(
+        zip(players["gsis_id"], players["name_norm"], players["birth_date"], strict=True)
+    )
+    by_name: dict[str, list[tuple[str, str, date]]] = defaultdict(list)
+    by_dob: dict[date, list[tuple[str, str, date]]] = defaultdict(list)
+    for person in people:
+        by_name[person[1]].append(person)
+        by_dob[person[2]].append(person)
+
+    madden_rows: list[tuple[str, str, date, str, str]] = list(
+        zip(
+            madden["madden_id"],
+            madden["name_norm"],
+            madden["birthday"],
+            madden["team_abbr"],
+            madden["position_group"],
+            strict=True,
+        )
+    )
+    for mid, name, bday, _, _ in madden_rows:
+        for gid, _, dob in by_name.get(name, []):
+            if dob == bday:
+                rows.append((mid, gid, MatchTier.NAME_DOB, 100.0))
+            elif dob_near(dob, bday):
+                rows.append((mid, gid, MatchTier.NAME_DOB_NEAR, 100.0))
+        for gid, other, _ in by_dob.get(bday, []):
+            score = name_similarity(name, other)
             if threshold <= score < 100:
-                rows.append((m.madden_id, p.gsis_id, MatchTier.FUZZY_DOB, score))
+                rows.append((mid, gid, MatchTier.FUZZY_DOB, score))
 
     roster = team_rosters.merge(players[["gsis_id", "name_norm"]], on="gsis_id")
-    roster["family"] = roster["position"].map(NFLVERSE_FAMILY)
-    by_team = {k: g for k, g in roster.groupby("team_abbr")}
-    for m in madden.itertuples(index=False):
-        family = MADDEN_FAMILY.get(m.position_group)
-        for p in by_team.get(m.team_abbr, roster.iloc[:0]).itertuples(index=False):
-            if p.family != family:
+    by_team: dict[str, list[tuple[str, str, str | None]]] = defaultdict(list)
+    for gid, team, pos, name in zip(
+        roster["gsis_id"], roster["team_abbr"], roster["position"], roster["name_norm"], strict=True
+    ):
+        by_team[team].append((gid, name, NFLVERSE_FAMILY.get(pos)))
+    for mid, name, _, team, group in madden_rows:
+        family = MADDEN_FAMILY.get(group)
+        for gid, other, other_family in by_team.get(team, []):
+            if other_family != family:
                 continue
-            score = name_similarity(m.name_norm, p.name_norm)
+            score = name_similarity(name, other)
             if score >= threshold:
-                rows.append((m.madden_id, p.gsis_id, MatchTier.FUZZY_TEAM, score))
+                rows.append((mid, gid, MatchTier.FUZZY_TEAM, score))
 
     return pd.DataFrame(rows, columns=MATCH_COLUMNS)
 
@@ -104,15 +161,14 @@ def resolve(candidates: pd.DataFrame) -> pd.DataFrame:
     ranked = ranked.sort_values(["_tier", "match_score"], ascending=[True, False], kind="stable")
     used_m: set[str] = set()
     used_p: set[str] = set()
-    keep = []
-    for row in ranked.itertuples(index=False):
-        if row.madden_id in used_m or row.gsis_id in used_p:
+    keep: list[int] = []
+    for pos, (mid, gid) in enumerate(zip(ranked["madden_id"], ranked["gsis_id"], strict=True)):
+        if mid in used_m or gid in used_p:
             continue
-        used_m.add(row.madden_id)
-        used_p.add(row.gsis_id)
-        keep.append(row)
-    out = pd.DataFrame(keep, columns=ranked.columns).drop(columns="_tier")
-    return out.reset_index(drop=True)
+        used_m.add(mid)
+        used_p.add(gid)
+        keep.append(pos)
+    return ranked.iloc[keep].drop(columns="_tier").reset_index(drop=True)
 
 
 def match_snapshot(madden: pd.DataFrame, players: pd.DataFrame, team_rosters: pd.DataFrame) -> pd.DataFrame:

@@ -57,8 +57,11 @@ class PerFamilyRidge:
 
     def fit(self, X: pd.DataFrame, y: pd.Series, w: pd.Series) -> PerFamilyRidge:
         for fam, idx in X.groupby("family").groups.items():
-            pipe = make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True), StandardScaler(),
-                                 Ridge(alpha=self.alpha))
+            pipe = make_pipeline(
+                SimpleImputer(strategy="median", keep_empty_features=True),
+                StandardScaler(),
+                Ridge(alpha=self.alpha),
+            )
             pipe.fit(self._design(X.loc[idx]), y.loc[idx], ridge__sample_weight=w.loc[idx])
             self.models[str(fam)] = pipe
         return self
@@ -83,20 +86,22 @@ class LightGBMImpact:
 
     features: list[str]
     name: str = "lightgbm"
-    params: dict[str, object] = field(default_factory=lambda: {
-        "objective": "regression",
-        "learning_rate": 0.03,
-        "n_estimators": 400,
-        "num_leaves": 15,
-        "max_depth": 4,
-        "min_child_samples": 40,
-        "subsample": 0.8,
-        "subsample_freq": 1,
-        "colsample_bytree": 0.6,
-        "reg_lambda": 5.0,
-        "verbosity": -1,
-        "random_state": 7,
-    })
+    params: dict[str, object] = field(
+        default_factory=lambda: {
+            "objective": "regression",
+            "learning_rate": 0.03,
+            "n_estimators": 400,
+            "num_leaves": 15,
+            "max_depth": 4,
+            "min_child_samples": 40,
+            "subsample": 0.8,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.6,
+            "reg_lambda": 5.0,
+            "verbosity": -1,
+            "random_state": 7,
+        }
+    )
     model: lgb.LGBMRegressor | None = None
 
     def _design(self, X: pd.DataFrame) -> pd.DataFrame:

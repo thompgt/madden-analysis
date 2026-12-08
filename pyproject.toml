@@ -62,7 +62,6 @@ extend-exclude = ["notebooks"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "PD", "NPY", "RUF", "PTH", "C4"]
 ignore = [
-    "PD901",  # `df` is a fine name in a data pipeline
     "PD010",  # .pivot is clearer than .pivot_table here
     "RUF001", # en-dash/apostrophe in docstrings are intentional
     "RUF002",

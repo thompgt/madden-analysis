@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 def build_staging(con: duckdb.DuckDBPyConnection) -> None:
     warehouse.create_raw_views(con)
     warehouse.run_sql_file(con, "staging.sql")
+    warehouse.run_sql_file(con, "contract_season.sql")
 
 
 def build_madden_ratings(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
@@ -53,7 +54,9 @@ def _team_rosters(con: duckdb.DuckDBPyConnection, snapshot: MaddenSnapshot) -> p
 
     Launch ratings precede their season, so the prior season's rosters count too.
     """
-    seasons = [snapshot.season - 1, snapshot.season] if snapshot.kind == SnapshotKind.LAUNCH else [snapshot.season]
+    seasons = (
+        [snapshot.season - 1, snapshot.season] if snapshot.kind == SnapshotKind.LAUNCH else [snapshot.season]
+    )
     return con.execute(
         f"""
         SELECT DISTINCT gsis_id, team_abbr, position FROM staging.snaps
@@ -119,8 +122,12 @@ def match_diagnostics(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         FROM marts.player_snapshot GROUP BY 1 ORDER BY 1
         """
     ).df()
-    return {r["snapshot_id"]: {k: (int(v) if k != "match_rate_pct" else float(v)) for k, v in r.items()
-                               if k != "snapshot_id"} for r in rows.to_dict("records")}
+    return {
+        r["snapshot_id"]: {
+            k: (int(v) if k != "match_rate_pct" else float(v)) for k, v in r.items() if k != "snapshot_id"
+        }
+        for r in rows.to_dict("records")
+    }
 
 
 def build() -> dict[str, Any]:

@@ -82,20 +82,22 @@ def _draft_value(pick: pd.Series) -> pd.Series:
     exp(-0.0165 * (pick - 1)) puts pick 32 at ~0.60, pick 100 at ~0.20, pick 250 at ~0.02:
     the shape of public trade-value charts (Fitzgerald-Spielberger / Baldwin). Undrafted = 0.
     """
-    return np.exp(-0.0165 * (pick.astype(float) - 1)).fillna(0.0)
+    return pd.Series(np.exp(-0.0165 * (pick.astype(float) - 1)), index=pick.index).fillna(0.0)
 
 
 def _madden_features(snap_df: pd.DataFrame) -> pd.DataFrame:
     attrs = ["rating", "speed", "acceleration", "agility", "strength", "awareness", "injury"]
     comp = _composites(snap_df)
     base = pd.concat([snap_df[attrs].astype(float), comp], axis=1)
-    z = _zscore_within(pd.concat([base, snap_df[["position_group"]]], axis=1), list(base.columns),
-                       ["position_group"])
+    z = _zscore_within(
+        pd.concat([base, snap_df[["position_group"]]], axis=1), list(base.columns), ["position_group"]
+    )
     z.columns = [f"mad_{c}_z" for c in z.columns]
     z["mad_rating_raw"] = snap_df["rating"].astype(float)
     # rank within the team's position room: depth-chart standing drives opportunity
     z["mad_depth_rank"] = snap_df.groupby(["team_abbr", "position_group"])["rating"].rank(
-        ascending=False, method="first")
+        ascending=False, method="first"
+    )
     return z
 
 
@@ -104,7 +106,9 @@ def _bio_features(snap_df: pd.DataFrame, snap: MaddenSnapshot) -> pd.DataFrame:
     age = (season_start - pd.to_datetime(snap_df["birthday"])).dt.days / 365.25
     out = pd.DataFrame(index=snap_df.index)
     out["bio_age"] = age
-    out["bio_age_sq"] = (age - 27) ** 2  # NFL value peaks ~26-28; centered so it reads as "distance from prime"
+    out["bio_age_sq"] = (
+        age - 27
+    ) ** 2  # NFL value peaks ~26-28; centered so it reads as "distance from prime"
     years_pro = snap_df["years_pro"].astype(float)
     out["bio_years_pro"] = years_pro
     out["bio_drafted"] = snap_df["draft_round"].notna().astype(float)
@@ -114,25 +118,34 @@ def _bio_features(snap_df: pd.DataFrame, snap: MaddenSnapshot) -> pd.DataFrame:
     out["bio_draft_value_decayed"] = out["bio_draft_value"] * np.exp(-years_pro.fillna(0) / 3)
     hw = snap_df[["height_in", "weight_lb"]].astype(float)
     out["bio_bmi"] = 703 * hw["weight_lb"] / hw["height_in"] ** 2
-    size = _zscore_within(pd.concat([hw, snap_df[["position_group"]]], axis=1), ["height_in", "weight_lb"],
-                          ["position_group"])
+    size = _zscore_within(
+        pd.concat([hw, snap_df[["position_group"]]], axis=1), ["height_in", "weight_lb"], ["position_group"]
+    )
     out["bio_height_z"], out["bio_weight_z"] = size["height_in"], size["weight_lb"]
     # size-adjusted speed (the idea behind Barnwell's Speed Score): fast *for his size*
-    speed_z = _zscore_within(snap_df.assign(speed=snap_df["speed"].astype(float)), ["speed"],
-                             ["position_group"])["speed"]
+    speed_z = _zscore_within(
+        snap_df.assign(speed=snap_df["speed"].astype(float)), ["speed"], ["position_group"]
+    )["speed"]
     out["bio_size_adj_speed"] = speed_z + 0.5 * size["weight_lb"]
     return out
 
 
-def _production(con: duckdb.DuckDBPyConnection, window: Window | None, pop: pd.DataFrame,
-                prefix: str) -> pd.DataFrame:
+def _production(
+    con: duckdb.DuckDBPyConnection, window: Window | None, pop: pd.DataFrame, prefix: str
+) -> pd.DataFrame:
     """Shrunk impact for each (gsis_id, family) over a window, as prefixed feature columns."""
     cols = ["gsis_id", "family"]
     if window is None or window.week_to < window.week_from:
         return pd.DataFrame(columns=[*cols, f"{prefix}_z", f"{prefix}_rel", f"{prefix}_n", f"{prefix}_games"])
     im = impact(con, window, pop)
-    return im[[*cols, "z", "reliability", "den", "games"]].rename(columns={
-        "z": f"{prefix}_z", "reliability": f"{prefix}_rel", "den": f"{prefix}_n", "games": f"{prefix}_games"})
+    return im[[*cols, "z", "reliability", "den", "games"]].rename(
+        columns={
+            "z": f"{prefix}_z",
+            "reliability": f"{prefix}_rel",
+            "den": f"{prefix}_n",
+            "games": f"{prefix}_games",
+        }
+    )
 
 
 def _usage(con: duckdb.DuckDBPyConnection, season: int, week_to: int, prefix: str) -> pd.DataFrame:
@@ -166,8 +179,9 @@ def _usage(con: duckdb.DuckDBPyConnection, season: int, week_to: int, prefix: st
         ),
         q AS (
             SELECT gsis_id,
-                   SUM(times_pressured) / NULLIF(SUM(pw.attempts) + SUM(pw.sacks_suffered), 0) AS pressure_faced,
-                   SUM(passing_bad_throws) / NULLIF(SUM(pw.attempts), 0)                       AS bad_throw_pct
+                   SUM(times_pressured)
+                     / NULLIF(SUM(pw.attempts) + SUM(pw.sacks_suffered), 0) AS pressure_faced,
+                   SUM(passing_bad_throws) / NULLIF(SUM(pw.attempts), 0) AS bad_throw_pct
             FROM staging.pfr_pass_week p
             JOIN staging.player_week pw USING (gsis_id, season, week)
             WHERE season = $1 AND week <= $2 GROUP BY 1
@@ -186,7 +200,9 @@ def _usage(con: duckdb.DuckDBPyConnection, season: int, week_to: int, prefix: st
     ).df()
 
 
-def _team_context(con: duckdb.DuckDBPyConnection, snap_df: pd.DataFrame, snap: MaddenSnapshot) -> pd.DataFrame:
+def _team_context(
+    con: duckdb.DuckDBPyConnection, snap_df: pd.DataFrame, snap: MaddenSnapshot
+) -> pd.DataFrame:
     """Environment: the QB throwing to a receiver and the line blocking for a QB/RB.
 
     Uses the snapshot's own ratings (known at publication) and offensive EPA from the
@@ -194,18 +210,31 @@ def _team_context(con: duckdb.DuckDBPyConnection, snap_df: pd.DataFrame, snap: M
     """
     r = snap_df[["team_abbr", "position_group", "rating"]].astype({"rating": float})
     qb = r[r["position_group"] == "QB"].groupby("team_abbr")["rating"].max().rename("ctx_team_qb_rating")
-    ol = (r[r["position_group"] == "OL"].sort_values("rating", ascending=False).groupby("team_abbr").head(5)
-          .groupby("team_abbr")["rating"].mean().rename("ctx_team_ol_rating"))
-    season, week_to = (snap.season - 1, 18) if snap.kind == SnapshotKind.LAUNCH else (snap.season, snap.cutoff_week)
-    epa = con.execute(
-        """
+    ol = (
+        r[r["position_group"] == "OL"]
+        .sort_values("rating", ascending=False)
+        .groupby("team_abbr")
+        .head(5)
+        .groupby("team_abbr")["rating"]
+        .mean()
+        .rename("ctx_team_ol_rating")
+    )
+    season, week_to = (
+        (snap.season - 1, 18) if snap.kind == SnapshotKind.LAUNCH else (snap.season, snap.cutoff_week)
+    )
+    epa = (
+        con.execute(
+            """
         SELECT team_abbr,
                (SUM(team_passing_epa) + SUM(team_rushing_epa))
                  / NULLIF(SUM(team_pass_attempts + team_sacks_suffered + team_carries), 0) AS ctx_team_off_epa
         FROM staging.team_week WHERE season = ? AND week <= ? GROUP BY 1
         """,
-        [season, week_to],
-    ).df().set_index("team_abbr")
+            [season, week_to],
+        )
+        .df()
+        .set_index("team_abbr")
+    )
     ctx = pd.concat([qb, ol, epa], axis=1)
     out = snap_df[["team_abbr"]].join(ctx, on="team_abbr").drop(columns="team_abbr")
     for c in ctx.columns:  # express relative to league so seasons are comparable
@@ -225,7 +254,8 @@ def _market(snap_df: pd.DataFrame, snap: MaddenSnapshot) -> pd.DataFrame:
 
 def snapshot_features(con: duckdb.DuckDBPyConnection, snap: MaddenSnapshot) -> pd.DataFrame:
     snap_df = con.execute(
-        "SELECT * FROM marts.player_snapshot WHERE snapshot_id = ? AND gsis_id IS NOT NULL", [snap.snapshot_id]
+        "SELECT * FROM marts.player_snapshot WHERE snapshot_id = ? AND gsis_id IS NOT NULL",
+        [snap.snapshot_id],
     ).df()
     snap_df["family"] = snap_df["position_group"].map(FAMILY)
     # Madden features are computed over the full roster (depth rank, team context need OL/ST too)
@@ -233,8 +263,19 @@ def snapshot_features(con: duckdb.DuckDBPyConnection, snap: MaddenSnapshot) -> p
     bio = _bio_features(snap_df, snap)
     ctx = _team_context(con, snap_df, snap)
     mkt = _market(snap_df, snap)
-    keys = snap_df[["snapshot_id", "season", "madden_id", "gsis_id", "name", "team_abbr", "position",
-                    "position_group", "family"]]
+    keys = snap_df[
+        [
+            "snapshot_id",
+            "season",
+            "madden_id",
+            "gsis_id",
+            "name",
+            "team_abbr",
+            "position",
+            "position_group",
+            "family",
+        ]
+    ]
     feats = pd.concat([keys, mad, bio, ctx, mkt], axis=1)
     feats = feats[feats["position_group"].isin(MODELLED_GROUPS)].copy()
 
@@ -252,14 +293,22 @@ def snapshot_features(con: duckdb.DuckDBPyConnection, snap: MaddenSnapshot) -> p
     # precision-weighted blend of prior-season and to-date evidence: the best production prior.
     # Last season's evidence is discounted by half (role, scheme, and health change year to year).
     rel_prior = feats["prod_prior_rel"].fillna(0) * 0.5
-    rel_ytd = feats.get("prod_ytd_rel", pd.Series(0.0, index=feats.index)).fillna(0)
-    num = rel_prior * feats["prod_prior_z"].fillna(0) + rel_ytd * feats.get("prod_ytd_z", 0.0).fillna(0)
+    rel_ytd = feats["prod_ytd_rel"].astype(float).fillna(0)
+    num = rel_prior * feats["prod_prior_z"].fillna(0) + rel_ytd * feats["prod_ytd_z"].astype(float).fillna(0)
     feats["prod_blend_z"] = num / (rel_prior + rel_ytd).replace(0, np.nan)
     feats["prod_blend_rel"] = (rel_prior + rel_ytd).clip(upper=1)
 
     tgt = impact(con, target, pop)[["gsis_id", "family", "z_raw", "z", "den", "reliability", "rate", "games"]]
-    tgt = tgt.rename(columns={"z_raw": "target_z", "z": "target_z_shrunk", "den": "target_n",
-                              "reliability": "target_weight", "rate": "target_rate", "games": "target_games"})
+    tgt = tgt.rename(
+        columns={
+            "z_raw": "target_z",
+            "z": "target_z_shrunk",
+            "den": "target_n",
+            "reliability": "target_weight",
+            "rate": "target_rate",
+            "games": "target_games",
+        }
+    )
     feats = feats.merge(tgt, on=["gsis_id", "family"], how="left")
     feats["snapshot_kind"] = snap.kind.value
     feats["target_weeks"] = target.week_to - target.week_from + 1

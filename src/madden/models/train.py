@@ -67,13 +67,19 @@ def weighted_metrics(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> dict[str, f
     ybar = np.sum(w * y)
     r2 = 1 - np.sum(w * resid**2) / np.sum(w * (y - ybar) ** 2)
     pc = np.sum(w * (p - np.sum(w * p)) * (y - ybar)) / np.sqrt(
-        np.sum(w * (p - np.sum(w * p)) ** 2) * np.sum(w * (y - ybar) ** 2) + 1e-12)
-    return {"rmse": float(np.sqrt(np.sum(w * resid**2))), "r2": float(r2), "pearson": float(pc),
-            "spearman": float(stats.spearmanr(p, y).statistic) if len(y) > 2 else np.nan}
+        np.sum(w * (p - np.sum(w * p)) ** 2) * np.sum(w * (y - ybar) ** 2) + 1e-12
+    )
+    return {
+        "rmse": float(np.sqrt(np.sum(w * resid**2))),
+        "r2": float(r2),
+        "pearson": float(pc),
+        "spearman": float(stats.spearmanr(p, y).statistic) if len(y) > 2 else np.nan,
+    }
 
 
-def bootstrap_ci(y: np.ndarray, p: np.ndarray, w: np.ndarray, metric: str = "pearson",
-                 n_boot: int = 500, seed: int = 0) -> tuple[float, float]:
+def bootstrap_ci(
+    y: np.ndarray, p: np.ndarray, w: np.ndarray, metric: str = "pearson", n_boot: int = 500, seed: int = 0
+) -> tuple[float, float]:
     rng = np.random.default_rng(seed)
     vals = []
     for _ in range(n_boot):
@@ -101,8 +107,17 @@ def evaluate(df: pd.DataFrame, features: list[str]) -> tuple[pd.DataFrame, pd.Da
             y, w = te[TARGET].to_numpy(), te[WEIGHT].to_numpy()
             m = weighted_metrics(y, p, w)
             lo, hi = bootstrap_ci(y, p, w)
-            rows.append({"fold": fold.test, "model": model.name, "family": "ALL", "n": len(te),
-                         **m, "pearson_lo": lo, "pearson_hi": hi})
+            rows.append(
+                {
+                    "fold": fold.test,
+                    "model": model.name,
+                    "family": "ALL",
+                    "n": len(te),
+                    **m,
+                    "pearson_lo": lo,
+                    "pearson_hi": hi,
+                }
+            )
             for fam, g in te.assign(_p=p).groupby("family"):
                 fm = weighted_metrics(g[TARGET].to_numpy(), g["_p"].to_numpy(), g[WEIGHT].to_numpy())
                 rows.append({"fold": fold.test, "model": model.name, "family": fam, "n": len(g), **fm})
@@ -110,7 +125,9 @@ def evaluate(df: pd.DataFrame, features: list[str]) -> tuple[pd.DataFrame, pd.Da
     return pd.DataFrame(rows), pd.concat(preds, ignore_index=True)
 
 
-def conformal_halfwidth(oof: pd.DataFrame, df: pd.DataFrame, model: str, alpha: float = 0.2) -> dict[str, float]:
+def conformal_halfwidth(
+    oof: pd.DataFrame, df: pd.DataFrame, model: str, alpha: float = 0.2
+) -> dict[str, float]:
     """Split-conformal 80% interval half-width per family, from out-of-time residuals.
 
     Residuals are against the *observed* (noisy) target, so intervals describe where the
@@ -143,9 +160,22 @@ def _top_contributions(model: LightGBMImpact, X: pd.DataFrame, k: int = 4) -> li
     out = []
     for i in range(len(X)):
         order = np.argsort(-np.abs(sv[i]))[:k]
-        out.append(json.dumps([{"feature": str(cols[j]), "value": None if pd.isna(design.iloc[i, j]) else
-                                float(design.iloc[i, j]) if cols[j] != "family" else str(design.iloc[i, j]),
-                                "shap": round(float(sv[i, j]), 4)} for j in order]))
+        out.append(
+            json.dumps(
+                [
+                    {
+                        "feature": str(cols[j]),
+                        "value": None
+                        if pd.isna(design.iloc[i, j])
+                        else float(design.iloc[i, j])
+                        if cols[j] != "family"
+                        else str(design.iloc[i, j]),
+                        "shap": round(float(sv[i, j]), 4),
+                    }
+                    for j in order
+                ]
+            )
+        )
     return out
 
 
@@ -160,17 +190,26 @@ def train_and_register() -> dict[str, Any]:
     mlflow.set_experiment(settings.mlflow_experiment)
 
     with mlflow.start_run(run_name="rolling-origin-eval") as run:
-        mlflow.log_params({"n_rows": len(df), "n_features": len(features), "folds": len(rolling_folds()),
-                           "min_target_weight": MIN_TARGET_WEIGHT, "snapshots": ",".join(ORDER)})
+        mlflow.log_params(
+            {
+                "n_rows": len(df),
+                "n_features": len(features),
+                "folds": len(rolling_folds()),
+                "min_target_weight": MIN_TARGET_WEIGHT,
+                "snapshots": ",".join(ORDER),
+            }
+        )
         metrics, oof = evaluate(df, features)
         overall = metrics[metrics["family"] == "ALL"]
         for r in overall.itertuples():
             for m in ("rmse", "r2", "pearson", "spearman"):
                 mlflow.log_metric(f"{r.model}.{r.fold}.{m}", float(getattr(r, m)))
-        summary = overall.groupby("model")[["rmse", "r2", "pearson", "spearman"]].mean().sort_values("pearson")
-        for model_name, r in summary.iterrows():
-            for m, v in r.items():
-                mlflow.log_metric(f"{model_name}.mean.{m}", float(v))
+        summary = (
+            overall.groupby("model")[["rmse", "r2", "pearson", "spearman"]].mean().sort_values("pearson")
+        )
+        for model_name, means in summary.iterrows():
+            for metric_name, v in means.items():
+                mlflow.log_metric(f"{model_name}.mean.{metric_name}", float(v))
 
         out_dir = settings.models_dir
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -183,9 +222,17 @@ def train_and_register() -> dict[str, Any]:
 
         # Final model on every labelled snapshot: what would score the next Madden release.
         final = LightGBMImpact(features).fit(df, df[TARGET], df[WEIGHT])
-        rating_only = PerFamilyRidge(["mad_rating_z"], name="madden_rating_only").fit(df, df[TARGET], df[WEIGHT])
-        bundle = {"model": final, "rating_only": rating_only, "features": features, "halfwidth": halfwidth,
-                  "fair_value": curves, "mlflow_run_id": run.info.run_id}
+        rating_only = PerFamilyRidge(["mad_rating_z"], name="madden_rating_only").fit(
+            df, df[TARGET], df[WEIGHT]
+        )
+        bundle = {
+            "model": final,
+            "rating_only": rating_only,
+            "features": features,
+            "halfwidth": halfwidth,
+            "fair_value": curves,
+            "mlflow_run_id": run.info.run_id,
+        }
         joblib.dump(bundle, out_dir / "impact_model.joblib")
         mlflow.log_artifact(str(out_dir / "impact_model.joblib"))
         mlflow.lightgbm.log_model(final.model, name="lightgbm_all")
@@ -196,8 +243,13 @@ def train_and_register() -> dict[str, Any]:
     return {"run_id": run.info.run_id, "summary": summary.round(4).to_dict(orient="index")}
 
 
-def write_predictions(oof: pd.DataFrame, halfwidth: dict[str, float], curves: dict[str, IsotonicRegression],
-                      features: list[str], run_id: str) -> None:
+def write_predictions(
+    oof: pd.DataFrame,
+    halfwidth: dict[str, float],
+    curves: dict[str, IsotonicRegression],
+    features: list[str],
+    run_id: str,
+) -> None:
     """marts.predictions: out-of-time predictions for every Madden player in each tested snapshot.
 
     Each snapshot is scored by the fold model that never saw it, so every number in the
@@ -217,16 +269,47 @@ def write_predictions(oof: pd.DataFrame, halfwidth: dict[str, float], curves: di
         te["pred_lo"], te["pred_hi"] = te["pred_z"] - hw, te["pred_z"] + hw
         # positive gap: Madden's rating implies more impact than the full model expects (overrated)
         te["madden_gap"] = te["rating_implied_z"] - te["pred_z"]
-        te["fair_cap_pct"] = [float(curves[f].predict([z])[0]) if f in curves else np.nan
-                              for f, z in zip(te["family"], te["pred_z"], strict=True)]
+        te["fair_cap_pct"] = [
+            float(curves[f].predict([z])[0]) if f in curves else np.nan
+            for f, z in zip(te["family"], te["pred_z"], strict=True)
+        ]
         te["cap_surplus_pct"] = te["fair_cap_pct"] - te["mkt_apy_cap_pct"]
         te["top_factors"] = _top_contributions(model, te)
         te["model_run_id"] = run_id
-        out.append(te[["snapshot_id", "season", "madden_id", "gsis_id", "name", "team_abbr", "position",
-                       "position_group", "family", "mad_rating_raw", "pred_z", "pred_lo", "pred_hi",
-                       "rating_implied_z", "madden_gap", "target_z", "target_z_shrunk", "target_weight",
-                       "target_rate", "target_n", "target_games", "mkt_apy_cap_pct", "fair_cap_pct",
-                       "cap_surplus_pct", "prod_blend_z", "bio_age", "top_factors", "model_run_id"]])
+        out.append(
+            te[
+                [
+                    "snapshot_id",
+                    "season",
+                    "madden_id",
+                    "gsis_id",
+                    "name",
+                    "team_abbr",
+                    "position",
+                    "position_group",
+                    "family",
+                    "mad_rating_raw",
+                    "pred_z",
+                    "pred_lo",
+                    "pred_hi",
+                    "rating_implied_z",
+                    "madden_gap",
+                    "target_z",
+                    "target_z_shrunk",
+                    "target_weight",
+                    "target_rate",
+                    "target_n",
+                    "target_games",
+                    "mkt_apy_cap_pct",
+                    "fair_cap_pct",
+                    "cap_surplus_pct",
+                    "prod_blend_z",
+                    "bio_age",
+                    "top_factors",
+                    "model_run_id",
+                ]
+            ]
+        )
     preds = pd.concat(out, ignore_index=True)
     with warehouse.connect() as con:
         warehouse.write_table(con, "marts", "predictions", preds)

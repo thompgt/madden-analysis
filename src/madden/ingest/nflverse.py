@@ -50,7 +50,7 @@ def _team_stats(season: int) -> pl.DataFrame:
 
 def _pfr(stat_type: str) -> Callable[[int], pl.DataFrame]:
     def load(season: int) -> pl.DataFrame:
-        return nfl.load_pfr_advstats(seasons=[season], stat_type=stat_type, summary_level="week")  # type: ignore[arg-type]
+        return nfl.load_pfr_advstats(seasons=[season], stat_type=stat_type, summary_level="week")
 
     return load
 
@@ -112,5 +112,8 @@ def extract(tables: list[str] | None = None, seasons: list[int] | None = None, r
                 log.info("skip %s (exists)", path)
                 continue
             df = table.loader(season)
-            _write(df.drop([c for c in table.drop_cols if c in df.columns]), path,
-                   f"nflreadpy:{table.name}:{season}")
+            _write(
+                df.drop([c for c in table.drop_cols if c in df.columns]),
+                path,
+                f"nflreadpy:{table.name}:{season}",
+            )

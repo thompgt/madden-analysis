@@ -21,16 +21,60 @@ log = logging.getLogger(__name__)
 
 # Canonical rating attributes (Madden 26 names). Every snapshot is reduced to these.
 ATTRIBUTES: tuple[str, ...] = (
-    "rating", "speed", "acceleration", "agility", "change_of_direction", "strength", "jumping",
-    "stamina", "injury", "toughness", "awareness", "play_recognition", "carrying", "trucking",
-    "stiff_arm", "spin_move", "juke_move", "break_tackle", "ball_carrier_vision", "catching",
-    "catch_in_traffic", "spectacular_catch", "release", "short_route_running", "medium_route_running",
-    "deep_route_running", "pass_block", "pass_block_finesse", "pass_block_power", "run_block",
-    "run_block_finesse", "run_block_power", "lead_block", "impact_blocking", "tackle", "pursuit",
-    "hit_power", "block_shedding", "power_moves", "finesse_moves", "man_coverage", "zone_coverage",
-    "press", "throw_power", "throw_accuracy_short", "throw_accuracy_mid", "throw_accuracy_deep",
-    "throw_on_the_run", "throw_under_pressure", "play_action", "break_sack", "kick_power",
-    "kick_accuracy", "kick_return",
+    "rating",
+    "speed",
+    "acceleration",
+    "agility",
+    "change_of_direction",
+    "strength",
+    "jumping",
+    "stamina",
+    "injury",
+    "toughness",
+    "awareness",
+    "play_recognition",
+    "carrying",
+    "trucking",
+    "stiff_arm",
+    "spin_move",
+    "juke_move",
+    "break_tackle",
+    "ball_carrier_vision",
+    "catching",
+    "catch_in_traffic",
+    "spectacular_catch",
+    "release",
+    "short_route_running",
+    "medium_route_running",
+    "deep_route_running",
+    "pass_block",
+    "pass_block_finesse",
+    "pass_block_power",
+    "run_block",
+    "run_block_finesse",
+    "run_block_power",
+    "lead_block",
+    "impact_blocking",
+    "tackle",
+    "pursuit",
+    "hit_power",
+    "block_shedding",
+    "power_moves",
+    "finesse_moves",
+    "man_coverage",
+    "zone_coverage",
+    "press",
+    "throw_power",
+    "throw_accuracy_short",
+    "throw_accuracy_mid",
+    "throw_accuracy_deep",
+    "throw_on_the_run",
+    "throw_under_pressure",
+    "play_action",
+    "break_sack",
+    "kick_power",
+    "kick_accuracy",
+    "kick_return",
 )
 
 # Old-export names that don't snake_case cleanly onto the canonical name.
@@ -56,32 +100,93 @@ _ALIASES = {
 
 # Madden 21-24 position codes. OLBs are split by archetype in `_position_group`.
 _LEGACY_POSITION_GROUP = {
-    "QB": "QB", "HB": "RB", "FB": "RB", "WR": "WR", "TE": "TE",
-    "LT": "OL", "LG": "OL", "C": "OL", "RG": "OL", "RT": "OL",
-    "LE": "EDGE", "RE": "EDGE", "DT": "DL", "MLB": "LB", "LOLB": "LB", "ROLB": "LB",
-    "CB": "DB", "FS": "DB", "SS": "DB", "K": "ST", "P": "ST", "LS": "ST",
+    "QB": "QB",
+    "HB": "RB",
+    "FB": "RB",
+    "WR": "WR",
+    "TE": "TE",
+    "LT": "OL",
+    "LG": "OL",
+    "C": "OL",
+    "RG": "OL",
+    "RT": "OL",
+    "LE": "EDGE",
+    "RE": "EDGE",
+    "DT": "DL",
+    "MLB": "LB",
+    "LOLB": "LB",
+    "ROLB": "LB",
+    "CB": "DB",
+    "FS": "DB",
+    "SS": "DB",
+    "K": "ST",
+    "P": "ST",
+    "LS": "ST",
 }
 
 MODERN_POSITION_GROUP = {
-    "Quarterback": "QB", "Halfback": "RB", "Fullback": "RB", "Wide Receiver": "WR", "Tight End": "TE",
-    "Left Tackle": "OL", "Left Guard": "OL", "Center": "OL", "Right Guard": "OL", "Right Tackle": "OL",
-    "Left Edge": "EDGE", "Right Edge": "EDGE", "Defensive Tackle": "DL",
-    "Mike Backer": "LB", "Sam Backer": "LB", "Weak Backer": "LB",
-    "Cornerback": "DB", "Free Safety": "DB", "Strong Safety": "DB",
-    "Kicker": "ST", "Punter": "ST", "Long Snapper": "ST",
+    "Quarterback": "QB",
+    "Halfback": "RB",
+    "Fullback": "RB",
+    "Wide Receiver": "WR",
+    "Tight End": "TE",
+    "Left Tackle": "OL",
+    "Left Guard": "OL",
+    "Center": "OL",
+    "Right Guard": "OL",
+    "Right Tackle": "OL",
+    "Left Edge": "EDGE",
+    "Right Edge": "EDGE",
+    "Defensive Tackle": "DL",
+    "Mike Backer": "LB",
+    "Sam Backer": "LB",
+    "Weak Backer": "LB",
+    "Cornerback": "DB",
+    "Free Safety": "DB",
+    "Strong Safety": "DB",
+    "Kicker": "ST",
+    "Punter": "ST",
+    "Long Snapper": "ST",
 }
 
 POSITION_GROUPS = ("QB", "RB", "WR", "TE", "OL", "EDGE", "DL", "LB", "DB", "ST")
 
 # Madden team nickname -> nflverse team_abbr. Covers renames/relocations across releases.
 TEAM_NICK_TO_ABBR = {
-    "Cardinals": "ARI", "Falcons": "ATL", "Ravens": "BAL", "Bills": "BUF", "Panthers": "CAR",
-    "Bears": "CHI", "Bengals": "CIN", "Browns": "CLE", "Cowboys": "DAL", "Broncos": "DEN",
-    "Lions": "DET", "Packers": "GB", "Texans": "HOU", "Colts": "IND", "Jaguars": "JAX",
-    "Chiefs": "KC", "Raiders": "LV", "Chargers": "LAC", "Rams": "LA", "Dolphins": "MIA",
-    "Vikings": "MIN", "Patriots": "NE", "Saints": "NO", "Giants": "NYG", "Jets": "NYJ",
-    "Eagles": "PHI", "Steelers": "PIT", "49ers": "SF", "Seahawks": "SEA", "Buccaneers": "TB",
-    "Titans": "TEN", "Commanders": "WAS", "Redskins": "WAS", "Football Team": "WAS",
+    "Cardinals": "ARI",
+    "Falcons": "ATL",
+    "Ravens": "BAL",
+    "Bills": "BUF",
+    "Panthers": "CAR",
+    "Bears": "CHI",
+    "Bengals": "CIN",
+    "Browns": "CLE",
+    "Cowboys": "DAL",
+    "Broncos": "DEN",
+    "Lions": "DET",
+    "Packers": "GB",
+    "Texans": "HOU",
+    "Colts": "IND",
+    "Jaguars": "JAX",
+    "Chiefs": "KC",
+    "Raiders": "LV",
+    "Chargers": "LAC",
+    "Rams": "LA",
+    "Dolphins": "MIA",
+    "Vikings": "MIN",
+    "Patriots": "NE",
+    "Saints": "NO",
+    "Giants": "NYG",
+    "Jets": "NYJ",
+    "Eagles": "PHI",
+    "Steelers": "PIT",
+    "49ers": "SF",
+    "Seahawks": "SEA",
+    "Buccaneers": "TB",
+    "Titans": "TEN",
+    "Commanders": "WAS",
+    "Redskins": "WAS",
+    "Football Team": "WAS",
 }
 
 
@@ -120,6 +225,11 @@ def _team_abbr(team: pd.Series) -> pd.Series:
     return nick.map(TEAM_NICK_TO_ABBR)
 
 
+def _col(df: pd.DataFrame, name: str) -> pd.Series:
+    """A column, or an all-missing column when this Madden release doesn't export it."""
+    return df[name] if name in df.columns else pd.Series(pd.NA, index=df.index, dtype="object")
+
+
 def load_snapshot(snapshot: MaddenSnapshot) -> pd.DataFrame:
     """Read one snapshot's raw CSV and return it in the canonical schema."""
     raw = pd.read_csv(snapshot.path, low_memory=False, encoding_errors="replace")
@@ -129,7 +239,9 @@ def load_snapshot(snapshot: MaddenSnapshot) -> pd.DataFrame:
     if "id" not in df.columns:
         key = df["primary_key"] if "primary_key" in df.columns else df.index.to_series()
         df["id"] = key.astype(str)
-    df = df[df["position"].astype(str).str.fullmatch(r"[A-Za-z ]+")].copy()  # drops junk rows (e.g. position "1")
+    df = df[
+        df["position"].astype(str).str.fullmatch(r"[A-Za-z ]+")
+    ].copy()  # drops junk rows (e.g. position "1")
 
     out = pd.DataFrame(
         {
@@ -140,16 +252,18 @@ def load_snapshot(snapshot: MaddenSnapshot) -> pd.DataFrame:
             "birthday": _parse_birthday(df["birthday"]),
             "team_abbr": _team_abbr(df["team"]),
             "position": df["position"].astype(str),
-            "archetype": df.get("archetype"),
-            "age": pd.to_numeric(df.get("age"), errors="coerce"),
-            "years_pro": pd.to_numeric(df.get("years_pro"), errors="coerce"),
-            "height_in": pd.to_numeric(df.get("height"), errors="coerce"),
-            "weight_lb": pd.to_numeric(df.get("weight"), errors="coerce"),
-            "college": df.get("college"),
-            "dominant_hand": df.get("dominant_hand"),
+            "archetype": _col(df, "archetype"),
+            "age": pd.to_numeric(_col(df, "age"), errors="coerce"),
+            "years_pro": pd.to_numeric(_col(df, "years_pro"), errors="coerce"),
+            "height_in": pd.to_numeric(_col(df, "height"), errors="coerce"),
+            "weight_lb": pd.to_numeric(_col(df, "weight"), errors="coerce"),
+            "college": _col(df, "college"),
+            "dominant_hand": _col(df, "dominant_hand"),
         }
     )
-    out["position_group"] = [_position_group(p, a) for p, a in zip(out["position"], out["archetype"], strict=True)]
+    out["position_group"] = [
+        _position_group(p, a) for p, a in zip(out["position"], out["archetype"], strict=True)
+    ]
     out["name_norm"] = out["name"].map(normalize_name)
     for attr in ATTRIBUTES:
         out[attr] = pd.to_numeric(df[attr], errors="coerce") if attr in df.columns else pd.NA

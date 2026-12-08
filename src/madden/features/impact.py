@@ -33,8 +33,16 @@ import numpy as np
 import pandas as pd
 
 # Madden position group -> impact family
-FAMILY = {"QB": "QB", "RB": "RB", "WR": "REC", "TE": "REC", "EDGE": "FRONT", "DL": "FRONT",
-          "LB": "LB", "DB": "DB"}
+FAMILY = {
+    "QB": "QB",
+    "RB": "RB",
+    "WR": "REC",
+    "TE": "REC",
+    "EDGE": "FRONT",
+    "DL": "FRONT",
+    "LB": "LB",
+    "DB": "DB",
+}
 FAMILIES = ("QB", "RB", "REC", "FRONT", "LB", "DB")
 UNITS = {
     "QB": "EPA per dropback",
@@ -56,7 +64,7 @@ DEF_EVENT_VALUE = {
     "def_td": 3.0,
     "missed_tackle": -0.3,
     "coverage_yard": 0.07,  # per yard allowed above/below league average per target
-    "coverage_td": 2.5,     # per TD allowed above/below league average per target
+    "coverage_td": 2.5,  # per TD allowed above/below league average per target
 }
 SNAPS_PER_GAME = 60.0
 
@@ -87,7 +95,8 @@ def _weekly_offense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
         )
         SELECT
             g.gsis_id, g.week,
-            COALESCE(s.passing_epa, 0) + CASE WHEN s.position = 'QB' THEN COALESCE(s.rushing_epa, 0) ELSE 0 END
+            COALESCE(s.passing_epa, 0)
+                + CASE WHEN s.position = 'QB' THEN COALESCE(s.rushing_epa, 0) ELSE 0 END
                                                           AS qb_num,
             COALESCE(s.attempts, 0) + COALESCE(s.sacks_suffered, 0)
                 + CASE WHEN s.position = 'QB' THEN COALESCE(s.carries, 0) ELSE 0 END AS qb_den,
@@ -135,7 +144,7 @@ def _weekly_defense(con: duckdb.DuckDBPyConnection, w: Window) -> pd.DataFrame:
         "FROM staging.pfr_def_week WHERE season = ?",
         [w.season],
     ).fetchone()
-    ypt, tdpt = (lg or (7.4, 0.047))
+    ypt, tdpt = lg or (7.4, 0.047)
     v = DEF_EVENT_VALUE
     df["num"] = (
         v["sack"] * df["sacks"]
@@ -184,15 +193,19 @@ def eb_shrink(weekly: pd.DataFrame, population: pd.DataFrame | None = None) -> p
         gsis_id, family, num, den, games, rate, shrunk, reliability, z (in true-talent SDs), k, mu, tau
     """
     agg = weekly.groupby(["gsis_id", "family"], as_index=False).agg(
-        num=("num", "sum"), den=("den", "sum"), games=("week", "nunique"))
+        num=("num", "sum"), den=("den", "sum"), games=("week", "nunique")
+    )
     agg["rate"] = agg["num"] / agg["den"]
 
     w = weekly.merge(agg[["gsis_id", "family", "rate"]], on=["gsis_id", "family"])
     w["sq"] = w["den"] * (w["num"] / w["den"] - w["rate"]) ** 2
     out = []
     for fam, grp in agg.groupby("family"):
-        pop = grp if population is None else grp.merge(
-            population[population["family"] == fam][["gsis_id"]], on="gsis_id")
+        pop = (
+            grp
+            if population is None
+            else grp.merge(population[population["family"] == fam][["gsis_id"]], on="gsis_id")
+        )
         wf = w[(w["family"] == fam) & w["gsis_id"].isin(pop["gsis_id"])]
         dof = (wf.groupby("gsis_id")["week"].count() - 1).clip(lower=0).sum()
         sigma2 = float(wf["sq"].sum() / dof) if dof > 0 else np.nan
@@ -216,6 +229,21 @@ def impact(con: duckdb.DuckDBPyConnection, w: Window, population: pd.DataFrame |
     """Shrunk impact for every player and family over a window (empty frame if no games)."""
     weekly = weekly_impact(con, w)
     if weekly.empty:
-        return pd.DataFrame(columns=["gsis_id", "family", "num", "den", "games", "rate", "shrunk",
-                                     "reliability", "z", "z_raw", "k", "mu", "tau"])
+        return pd.DataFrame(
+            columns=[
+                "gsis_id",
+                "family",
+                "num",
+                "den",
+                "games",
+                "rate",
+                "shrunk",
+                "reliability",
+                "z",
+                "z_raw",
+                "k",
+                "mu",
+                "tau",
+            ]
+        )
     return eb_shrink(weekly, population)

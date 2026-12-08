@@ -98,14 +98,46 @@ class MaddenSnapshot:
 #         update, which reflects games through Week 13.
 #  - m26: EA's "Week 15" roster update (filename), which reflects games through Week 14.
 SNAPSHOTS: tuple[MaddenSnapshot, ...] = (
-    MaddenSnapshot("m21_launch", 21, 2020, SnapshotKind.LAUNCH, 0, date(2020, 8, 11),
-                   "daniel0x5000/madden-21-player-ratings", "madden21_ratings.csv"),
-    MaddenSnapshot("m23_launch", 23, 2022, SnapshotKind.LAUNCH, 0, date(2022, 8, 9),
-                   "austinreese/madden-23-player-ratings", "Madden23Ratings.csv"),
-    MaddenSnapshot("m24_wk13", 24, 2023, SnapshotKind.IN_SEASON, 13, date(2023, 12, 9),
-                   "daniel0x5000/madden-24-player-ratings", "maddennfl24fullplayerratings.csv"),
-    MaddenSnapshot("m26_wk15", 26, 2025, SnapshotKind.IN_SEASON, 14, date(2025, 12, 22),
-                   "flynn28/madden-26-week-15-player-ratings", "Madden_26_Player_Ratings_Week-15.csv"),
+    MaddenSnapshot(
+        "m21_launch",
+        21,
+        2020,
+        SnapshotKind.LAUNCH,
+        0,
+        date(2020, 8, 11),
+        "daniel0x5000/madden-21-player-ratings",
+        "madden21_ratings.csv",
+    ),
+    MaddenSnapshot(
+        "m23_launch",
+        23,
+        2022,
+        SnapshotKind.LAUNCH,
+        0,
+        date(2022, 8, 9),
+        "austinreese/madden-23-player-ratings",
+        "Madden23Ratings.csv",
+    ),
+    MaddenSnapshot(
+        "m24_wk13",
+        24,
+        2023,
+        SnapshotKind.IN_SEASON,
+        13,
+        date(2023, 12, 9),
+        "daniel0x5000/madden-24-player-ratings",
+        "maddennfl24fullplayerratings.csv",
+    ),
+    MaddenSnapshot(
+        "m26_wk15",
+        26,
+        2025,
+        SnapshotKind.IN_SEASON,
+        14,
+        date(2025, 12, 22),
+        "flynn28/madden-26-week-15-player-ratings",
+        "Madden_26_Player_Ratings_Week-15.csv",
+    ),
 )
 
 SNAPSHOTS_BY_ID = {s.snapshot_id: s for s in SNAPSHOTS}
