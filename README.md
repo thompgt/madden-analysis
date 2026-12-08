@@ -102,10 +102,10 @@ behaviour (sortable tables, the mobile menu). Both are vendored, pinned files in
 
 | Tab | URL | What it shows |
 |---|---|---|
-| Player card | `/ui/player?q=…&id=…` | Forecast, 80% interval, SHAP factors, realised outcome, contract, attributes, similar players |
-| Over / underrated | `/ui/gap` | Largest Madden gaps by direction, family and minimum overall |
-| Contract value | `/ui/contract` | Contract surplus against the veteran market's price for the forecast |
-| Model scorecard | `/ui/model` | Out-of-time Pearson r and RMSE per model and fold |
+| Scout a player | `/ui/player?q=…&id=…` | Verdict (overrated / underrated / about right) with a field graphic of Madden vs model; quick picks when empty. Forecast, 80% interval, SHAP factors, realised outcome, contract, attributes, similar players |
+| Hot takes | `/ui/gap` | Largest Madden gaps by direction, family and minimum overall |
+| Bargains | `/ui/contract` | Contract surplus against the veteran market's price for the forecast |
+| Track record | `/ui/model` | Out-of-time Pearson r and RMSE per model and fold |
 
 Every view's state is in its URL, so links can be shared and the back button works.
 
