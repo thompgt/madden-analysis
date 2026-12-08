@@ -125,3 +125,22 @@ def test_release_picker_keeps_current_filters(client: TestClient) -> None:
 def test_history_restore_gets_full_page(client: TestClient) -> None:
     r = client.get("/ui/gap", headers={**HX, "HX-History-Restore-Request": "true"})
     assert "<html" in r.text
+
+
+def test_gap_csv_export(client: TestClient) -> None:
+    r = client.get("/ui/gap.csv?direction=underrated&min_rating=50")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert f"madden-gap_{SNAP}_underrated.csv" in r.headers["content-disposition"]
+    header, *rows = r.text.strip().splitlines()
+    assert "madden_gap" in header and len(rows) >= 1
+
+
+def test_contract_csv_export(client: TestClient) -> None:
+    r = client.get("/ui/contract.csv")
+    assert r.status_code == 200
+    assert "contract_surplus_cap_pct" in r.text.splitlines()[0]
+
+
+def test_leaderboard_pages_link_csv(client: TestClient) -> None:
+    assert "/ui/gap.csv" in client.get("/ui/gap").text
+    assert "/ui/contract.csv" in client.get("/ui/contract").text

@@ -9,5 +9,6 @@
   <div>{{ family_select(families, family) }}</div>
   <noscript><button>Apply</button></noscript>
 </form>
+<p class="export"><a href="/ui/contract.csv" download onclick="this.href='/ui/contract.csv' + location.search">⬇ Download CSV</a> <small>(top 100 for these filters)</small></p>
 <div id="board">{% include "partials/_contract.html" %}</div>
 {% endblock %}

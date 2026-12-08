@@ -198,3 +198,44 @@ def model_page(request: Request, db: DB, snapshot: str | None = None) -> Respons
     models = api.model_summary()
     folds = list(dict.fromkeys(f for m in models for f in m.folds))
     return page(request, db, "model.html", snapshot, tab="model", models=models, folds=folds)
+
+
+# --------------------------------------------------------------------------- CSV export
+EXPORT_LIMIT = 100  # the API's max page size for leaderboards
+
+
+def csv_response(records: list[dict[str, Any]], filename: str) -> Response:
+    import pandas as pd
+
+    body = pd.DataFrame.from_records(records).to_csv(index=False)
+    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    return Response(body, media_type="text/csv; charset=utf-8", headers=headers)
+
+
+@router.get("/gap.csv")
+def gap_csv(
+    db: DB,
+    snapshot: str | None = None,
+    direction: api.Direction = api.Direction.overrated,
+    family: str = "",
+    min_rating: Annotated[int, Query(ge=50, le=95)] = 70,
+) -> Response:
+    snap = api._resolve_snapshot(db, snapshot)
+    rows = api.madden_gap(db, direction=direction, snapshot=snap, family=family or None,
+                          min_rating=float(min_rating), limit=EXPORT_LIMIT)  # fmt: skip
+    return csv_response([r.model_dump() for r in rows], f"madden-gap_{snap}_{direction.value}.csv")
+
+
+@router.get("/contract.csv")
+def contract_csv(db: DB, snapshot: str | None = None, family: str = "") -> Response:
+    snap = api._resolve_snapshot(db, snapshot)
+    rows = api.contract_surplus(db, snapshot=snap, family=family or None, limit=EXPORT_LIMIT)
+    records = []
+    for d in rows:
+        rec = d.model_dump(exclude={"attributes", "prediction", "outcome", "contract", "unit"})
+        if d.prediction:
+            rec["interval_80_lo"], rec["interval_80_hi"] = d.prediction.interval_80
+        if d.contract:
+            rec.update({f"contract_{k}": v for k, v in d.contract.model_dump().items()})
+        records.append(rec)
+    return csv_response(records, f"contract-surplus_{snap}.csv")

@@ -266,3 +266,5 @@ table.compact thead th { background: var(--bg); color: var(--fg); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.export { margin: 0 0 .75rem; text-align: right; }
+.export small { opacity: .7; }
